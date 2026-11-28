@@ -1,7 +1,7 @@
 defmodule Muninn.MixProject do
   use Mix.Project
 
-  @version "0.5.5"
+  @version "0.6.0"
   @source_url "https://github.com/nyo16/muninn"
 
   def project do
@@ -9,8 +9,21 @@ defmodule Muninn.MixProject do
       app: :muninn,
       version: @version,
       elixir: "~> 1.18",
+      elixirc_paths: elixirc_paths(Mix.env()),
       start_permanent: Mix.env() == :prod,
       deps: deps(),
+      test_coverage: [
+        summary: [threshold: 90],
+        ignore_modules: [Muninn.Native, Muninn.IndexCase]
+      ],
+      # Keep the PLT where CI caches it (priv/plts). Without this dialyxir
+      # writes under _build and the cache never hits. CI runs dialyzer in the
+      # test env, which compiles test/support (ExUnit.CaseTemplate).
+      dialyzer: [
+        plt_local_path: "priv/plts",
+        plt_core_path: "priv/plts",
+        plt_add_apps: [:ex_unit]
+      ],
       aliases: aliases(),
       description: description(),
       package: package(),
@@ -28,18 +41,22 @@ defmodule Muninn.MixProject do
     ]
   end
 
+  defp elixirc_paths(:test), do: ["lib", "test/support"]
+  defp elixirc_paths(_), do: ["lib"]
+
   # Run "mix help deps" to learn about dependencies.
   defp deps do
     [
       # Production dependencies
       {:rustler, ">= 0.0.0", optional: true},
-      {:rustler_precompiled, "~> 0.8.0"},
+      {:rustler_precompiled, "~> 0.10"},
       {:jason, "~> 1.4"},
 
       # Development dependencies
       {:ex_doc, "~> 0.31", only: :dev, runtime: false},
       {:dialyxir, "~> 1.4", only: [:dev, :test], runtime: false},
-      {:credo, "~> 1.7", only: [:dev, :test], runtime: false}
+      {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
+      {:stream_data, "~> 1.1", only: [:dev, :test]}
     ]
   end
 

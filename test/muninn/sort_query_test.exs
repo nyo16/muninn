@@ -1,15 +1,9 @@
 defmodule Muninn.SortQueryTest do
-  use ExUnit.Case, async: true
+  use Muninn.IndexCase, async: true
 
-  alias Muninn.{Index, IndexWriter, IndexReader, Searcher, Schema}
+  alias Muninn.{Index, IndexReader, IndexWriter, Schema, Searcher}
 
-  setup do
-    test_path = "/tmp/muninn_sort_#{:erlang.unique_integer([:positive])}"
-    on_exit(fn -> Muninn.TestHelpers.safe_rm_rf(test_path) end)
-    {:ok, test_path: test_path}
-  end
-
-  defp create_product_index(test_path) do
+  defp create_product_index(tmp_dir) do
     schema =
       Schema.new()
       |> Schema.add_text_field("title", stored: true)
@@ -17,7 +11,7 @@ defmodule Muninn.SortQueryTest do
       |> Schema.add_i64_field("score", stored: true, fast: true)
       |> Schema.add_f64_field("price", stored: true, fast: true)
 
-    {:ok, index} = Index.create(test_path, schema)
+    {:ok, index} = Index.create(tmp_dir, schema)
 
     IndexWriter.add_document(index, %{
       "title" => "cheap item",
@@ -48,8 +42,8 @@ defmodule Muninn.SortQueryTest do
   end
 
   describe "search_query_sorted/5" do
-    test "sort by u64 ascending", %{test_path: test_path} do
-      searcher = create_product_index(test_path)
+    test "sort by u64 ascending", %{tmp_dir: tmp_dir} do
+      searcher = create_product_index(tmp_dir)
 
       {:ok, results} =
         Searcher.search_query_sorted(searcher, "item", ["title"], "views", limit: 10)
@@ -60,8 +54,8 @@ defmodule Muninn.SortQueryTest do
       assert views == [100, 500, 5000]
     end
 
-    test "sort by u64 descending", %{test_path: test_path} do
-      searcher = create_product_index(test_path)
+    test "sort by u64 descending", %{tmp_dir: tmp_dir} do
+      searcher = create_product_index(tmp_dir)
 
       {:ok, results} =
         Searcher.search_query_sorted(searcher, "item", ["title"], "views",
@@ -74,8 +68,8 @@ defmodule Muninn.SortQueryTest do
       assert views == [5000, 500, 100]
     end
 
-    test "sort by i64 with negative values", %{test_path: test_path} do
-      searcher = create_product_index(test_path)
+    test "sort by i64 with negative values", %{tmp_dir: tmp_dir} do
+      searcher = create_product_index(tmp_dir)
 
       {:ok, results} =
         Searcher.search_query_sorted(searcher, "item", ["title"], "score", limit: 10)
@@ -85,8 +79,8 @@ defmodule Muninn.SortQueryTest do
       assert scores == [-5, 10, 42]
     end
 
-    test "sort by f64", %{test_path: test_path} do
-      searcher = create_product_index(test_path)
+    test "sort by f64", %{tmp_dir: tmp_dir} do
+      searcher = create_product_index(tmp_dir)
 
       {:ok, results} =
         Searcher.search_query_sorted(searcher, "item", ["title"], "price",
@@ -99,8 +93,8 @@ defmodule Muninn.SortQueryTest do
       assert prices == [199.99, 29.99, 9.99]
     end
 
-    test "results include sort_value", %{test_path: test_path} do
-      searcher = create_product_index(test_path)
+    test "results include sort_value", %{tmp_dir: tmp_dir} do
+      searcher = create_product_index(tmp_dir)
 
       {:ok, results} =
         Searcher.search_query_sorted(searcher, "item", ["title"], "views", limit: 10)
@@ -109,8 +103,8 @@ defmodule Muninn.SortQueryTest do
       assert Map.has_key?(hit, "sort_value")
     end
 
-    test "limit is respected", %{test_path: test_path} do
-      searcher = create_product_index(test_path)
+    test "limit is respected", %{tmp_dir: tmp_dir} do
+      searcher = create_product_index(tmp_dir)
 
       {:ok, results} =
         Searcher.search_query_sorted(searcher, "item", ["title"], "price", limit: 2)
@@ -118,8 +112,8 @@ defmodule Muninn.SortQueryTest do
       assert length(results["hits"]) == 2
     end
 
-    test "error on non-numeric sort field", %{test_path: test_path} do
-      searcher = create_product_index(test_path)
+    test "error on non-numeric sort field", %{tmp_dir: tmp_dir} do
+      searcher = create_product_index(tmp_dir)
 
       {:error, reason} =
         Searcher.search_query_sorted(searcher, "item", ["title"], "title", limit: 10)

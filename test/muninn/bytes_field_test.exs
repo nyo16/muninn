@@ -1,22 +1,16 @@
 defmodule Muninn.BytesFieldTest do
-  use ExUnit.Case, async: true
+  use Muninn.IndexCase, async: true
 
-  alias Muninn.{Index, IndexWriter, IndexReader, Searcher, Schema}
-
-  setup do
-    test_path = "/tmp/muninn_bytes_#{:erlang.unique_integer([:positive])}"
-    on_exit(fn -> Muninn.TestHelpers.safe_rm_rf(test_path) end)
-    {:ok, test_path: test_path}
-  end
+  alias Muninn.{Index, IndexReader, IndexWriter, Schema, Searcher}
 
   describe "bytes field type" do
-    test "round-trip binary storage and retrieval", %{test_path: test_path} do
+    test "round-trip binary storage and retrieval", %{tmp_dir: tmp_dir} do
       schema =
         Schema.new()
         |> Schema.add_text_field("title", stored: true)
         |> Schema.add_bytes_field("payload", stored: true)
 
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       binary_data = <<1, 2, 3, 4, 5, 255, 0, 128>>
       IndexWriter.add_document(index, %{"title" => "test doc", "payload" => binary_data})
@@ -33,13 +27,13 @@ defmodule Muninn.BytesFieldTest do
       assert hit["doc"]["payload"] == binary_data
     end
 
-    test "empty binary data", %{test_path: test_path} do
+    test "empty binary data", %{tmp_dir: tmp_dir} do
       schema =
         Schema.new()
         |> Schema.add_text_field("title", stored: true)
         |> Schema.add_bytes_field("data", stored: true)
 
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       IndexWriter.add_document(index, %{"title" => "empty", "data" => <<>>})
       IndexWriter.commit(index)
@@ -52,13 +46,13 @@ defmodule Muninn.BytesFieldTest do
       assert List.first(results["hits"])["doc"]["data"] == <<>>
     end
 
-    test "bytes field with stored: false is not returned", %{test_path: test_path} do
+    test "bytes field with stored: false is not returned", %{tmp_dir: tmp_dir} do
       schema =
         Schema.new()
         |> Schema.add_text_field("title", stored: true)
         |> Schema.add_bytes_field("hidden", stored: false)
 
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       IndexWriter.add_document(index, %{"title" => "doc", "hidden" => <<1, 2, 3>>})
       IndexWriter.commit(index)
@@ -71,7 +65,7 @@ defmodule Muninn.BytesFieldTest do
       refute Map.has_key?(List.first(results["hits"])["doc"], "hidden")
     end
 
-    test "schema includes bytes field", %{test_path: _test_path} do
+    test "schema includes bytes field", %{tmp_dir: _tmp_dir} do
       schema = Schema.new() |> Schema.add_bytes_field("data", stored: true)
       assert length(schema.fields) == 1
       assert hd(schema.fields).type == :bytes

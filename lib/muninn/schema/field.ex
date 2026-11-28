@@ -3,7 +3,8 @@ defmodule Muninn.Schema.Field do
   Represents a field in a Muninn schema.
   """
 
-  @type field_type :: :text | :u64 | :i64 | :f64 | :bool | :date | :facet | :bytes | :json
+  @type field_type ::
+          :text | :u64 | :i64 | :f64 | :bool | :date | :facet | :bytes | :json | :tie_breaker
 
   @type t :: %__MODULE__{
           type: field_type(),

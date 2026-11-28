@@ -170,9 +170,36 @@ defmodule Muninn.Schema do
   end
 
   @doc """
+  Adds a tie-breaker field to the schema.
+
+  A tie-breaker is an `i64` fast field whose values Tantivy assigns itself:
+  consecutive within a segment (starting at a random offset) and preserved
+  across merges. Values supplied in documents are ignored. Uniqueness across
+  segments is very likely but not guaranteed.
+
+  Use it as a deterministic secondary order via
+  `Muninn.Searcher.search_query_sorted/5`. It is not stored, not indexed, and
+  cannot be used as an index `:sort_by` field. It takes no options.
+
+  ## Examples
+
+      iex> schema = Muninn.Schema.new() |> Muninn.Schema.add_tie_breaker_field("tie")
+      iex> hd(schema.fields).type
+      :tie_breaker
+
+  """
+  @spec add_tie_breaker_field(t(), String.t()) :: t()
+  def add_tie_breaker_field(%__MODULE__{fields: fields} = schema, name) do
+    field = Field.new(:tie_breaker, name, stored: false, indexed: false, fast: true)
+    %{schema | fields: fields ++ [field]}
+  end
+
+  @doc """
   Validates the schema.
 
-  Returns `:ok` if valid, or `{:error, reason}` if invalid.
+  Returns `:ok` if valid, or `{:error, reason}` if invalid. Tie-breaker fields
+  only accept the defaults set by `add_tie_breaker_field/2`
+  (`{:error, :invalid_tie_breaker_field}` otherwise).
 
   ## Examples
 
@@ -192,14 +219,24 @@ defmodule Muninn.Schema do
 
   def validate(%__MODULE__{fields: fields}) do
     field_names = Enum.map(fields, & &1.name)
-    unique_names = Enum.uniq(field_names)
 
-    if length(field_names) == length(unique_names) do
-      :ok
-    else
-      {:error, :duplicate_field_names}
+    cond do
+      length(field_names) != length(Enum.uniq(field_names)) ->
+        {:error, :duplicate_field_names}
+
+      Enum.any?(fields, &invalid_tie_breaker?/1) ->
+        {:error, :invalid_tie_breaker_field}
+
+      true ->
+        :ok
     end
   end
+
+  defp invalid_tie_breaker?(%Field{type: :tie_breaker} = field) do
+    field.stored or field.indexed or not field.fast or field.tokenizer != nil
+  end
+
+  defp invalid_tie_breaker?(%Field{}), do: false
 
   @doc """
   Converts the schema to a map representation for NIF consumption.

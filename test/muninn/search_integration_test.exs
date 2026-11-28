@@ -1,20 +1,10 @@
 defmodule Muninn.SearchIntegrationTest do
-  use ExUnit.Case, async: true
+  use Muninn.IndexCase, async: true
 
-  alias Muninn.{Index, IndexWriter, IndexReader, Searcher, Schema, Query}
-
-  setup do
-    test_path = "/tmp/muninn_search_integration_#{:erlang.unique_integer([:positive])}"
-
-    on_exit(fn ->
-      Muninn.TestHelpers.safe_rm_rf(test_path)
-    end)
-
-    {:ok, test_path: test_path}
-  end
+  alias Muninn.{Index, IndexReader, IndexWriter, Query, Schema, Searcher}
 
   describe "end-to-end search workflow" do
-    test "complete workflow: create, index, search, retrieve", %{test_path: test_path} do
+    test "complete workflow: create, index, search, retrieve", %{tmp_dir: tmp_dir} do
       # Create schema
       schema =
         Schema.new()
@@ -23,7 +13,7 @@ defmodule Muninn.SearchIntegrationTest do
         |> Schema.add_u64_field("views", stored: true, indexed: true)
 
       # Create index
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       # Add documents
       docs = [
@@ -63,12 +53,12 @@ defmodule Muninn.SearchIntegrationTest do
       end
     end
 
-    test "search returns results sorted by score", %{test_path: test_path} do
+    test "search returns results sorted by score", %{tmp_dir: tmp_dir} do
       schema =
         Schema.new()
         |> Schema.add_text_field("title", stored: true, indexed: true)
 
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       # Add documents - some with more occurrences of search term
       docs = [
@@ -95,13 +85,13 @@ defmodule Muninn.SearchIntegrationTest do
   end
 
   describe "search with different field types" do
-    test "searches text fields only", %{test_path: test_path} do
+    test "searches text fields only", %{tmp_dir: tmp_dir} do
       schema =
         Schema.new()
         |> Schema.add_text_field("title", stored: true, indexed: true)
         |> Schema.add_u64_field("count", stored: true, indexed: true)
 
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       doc = %{"title" => "test document", "count" => 42}
       :ok = IndexWriter.add_document(index, doc)
@@ -119,7 +109,7 @@ defmodule Muninn.SearchIntegrationTest do
       # This is expected behavior
     end
 
-    test "returns all stored fields in results", %{test_path: test_path} do
+    test "returns all stored fields in results", %{tmp_dir: tmp_dir} do
       schema =
         Schema.new()
         |> Schema.add_text_field("title", stored: true, indexed: true)
@@ -127,7 +117,7 @@ defmodule Muninn.SearchIntegrationTest do
         |> Schema.add_u64_field("year", stored: true, indexed: false)
         |> Schema.add_bool_field("published", stored: true, indexed: false)
 
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       doc = %{
         "title" => "great book",
@@ -155,13 +145,13 @@ defmodule Muninn.SearchIntegrationTest do
       assert hit["doc"]["published"] == true
     end
 
-    test "non-stored fields are not returned in results", %{test_path: test_path} do
+    test "non-stored fields are not returned in results", %{tmp_dir: tmp_dir} do
       schema =
         Schema.new()
         |> Schema.add_text_field("title", stored: true, indexed: true)
         |> Schema.add_text_field("secret", stored: false, indexed: true)
 
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       doc = %{"title" => "visible", "secret" => "hidden content"}
       :ok = IndexWriter.add_document(index, doc)
@@ -180,9 +170,9 @@ defmodule Muninn.SearchIntegrationTest do
   end
 
   describe "search with limits and pagination" do
-    test "respects limit parameter", %{test_path: test_path} do
+    test "respects limit parameter", %{tmp_dir: tmp_dir} do
       schema = Schema.new() |> Schema.add_text_field("text", stored: true, indexed: true)
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       # Add 10 documents
       for i <- 1..10 do
@@ -212,9 +202,9 @@ defmodule Muninn.SearchIntegrationTest do
       assert length(results_all["hits"]) == 10
     end
 
-    test "default limit is 10", %{test_path: test_path} do
+    test "default limit is 10", %{tmp_dir: tmp_dir} do
       schema = Schema.new() |> Schema.add_text_field("text", stored: true, indexed: true)
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       for i <- 1..20 do
         IndexWriter.add_document(index, %{"text" => "doc #{i} word"})
@@ -233,9 +223,9 @@ defmodule Muninn.SearchIntegrationTest do
       assert length(results["hits"]) == 10
     end
 
-    test "limit of 1 returns single hit", %{test_path: test_path} do
+    test "limit of 1 returns single hit", %{tmp_dir: tmp_dir} do
       schema = Schema.new() |> Schema.add_text_field("text", stored: true, indexed: true)
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       IndexWriter.add_document(index, %{"text" => "findme first"})
       IndexWriter.add_document(index, %{"text" => "findme second"})
@@ -253,9 +243,9 @@ defmodule Muninn.SearchIntegrationTest do
   end
 
   describe "edge cases and error handling" do
-    test "search on empty index returns zero results", %{test_path: test_path} do
+    test "search on empty index returns zero results", %{tmp_dir: tmp_dir} do
       schema = Schema.new() |> Schema.add_text_field("title", stored: true, indexed: true)
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       # Don't add any documents
       :ok = IndexWriter.commit(index)
@@ -270,9 +260,9 @@ defmodule Muninn.SearchIntegrationTest do
       assert results["hits"] == []
     end
 
-    test "search for non-existent term returns zero results", %{test_path: test_path} do
+    test "search for non-existent term returns zero results", %{tmp_dir: tmp_dir} do
       schema = Schema.new() |> Schema.add_text_field("title", stored: true, indexed: true)
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       IndexWriter.add_document(index, %{"title" => "hello world"})
       :ok = IndexWriter.commit(index)
@@ -287,9 +277,9 @@ defmodule Muninn.SearchIntegrationTest do
       assert results["hits"] == []
     end
 
-    test "search on non-existent field returns error", %{test_path: test_path} do
+    test "search on non-existent field returns error", %{tmp_dir: tmp_dir} do
       schema = Schema.new() |> Schema.add_text_field("title", stored: true, indexed: true)
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       IndexWriter.add_document(index, %{"title" => "test"})
       :ok = IndexWriter.commit(index)
@@ -303,9 +293,9 @@ defmodule Muninn.SearchIntegrationTest do
       assert reason =~ "Field 'nonexistent_field' not found"
     end
 
-    test "search with special characters in query", %{test_path: test_path} do
+    test "search with special characters in query", %{tmp_dir: tmp_dir} do
       schema = Schema.new() |> Schema.add_text_field("text", stored: true, indexed: true)
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       IndexWriter.add_document(index, %{"text" => "hello-world test@example.com"})
       :ok = IndexWriter.commit(index)
@@ -320,9 +310,9 @@ defmodule Muninn.SearchIntegrationTest do
       assert results["total_hits"] == 1
     end
 
-    test "search with empty string term", %{test_path: test_path} do
+    test "search with empty string term", %{tmp_dir: tmp_dir} do
       schema = Schema.new() |> Schema.add_text_field("text", stored: true, indexed: true)
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       IndexWriter.add_document(index, %{"text" => "content"})
       :ok = IndexWriter.commit(index)
@@ -339,9 +329,9 @@ defmodule Muninn.SearchIntegrationTest do
   end
 
   describe "multiple searches on same index" do
-    test "can perform multiple searches with same searcher", %{test_path: test_path} do
+    test "can perform multiple searches with same searcher", %{tmp_dir: tmp_dir} do
       schema = Schema.new() |> Schema.add_text_field("text", stored: true, indexed: true)
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       docs = [
         %{"text" => "apple fruit"},
@@ -371,9 +361,9 @@ defmodule Muninn.SearchIntegrationTest do
       assert results3["total_hits"] == 1
     end
 
-    test "can create multiple searchers from same reader", %{test_path: test_path} do
+    test "can create multiple searchers from same reader", %{tmp_dir: tmp_dir} do
       schema = Schema.new() |> Schema.add_text_field("text", stored: true, indexed: true)
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       IndexWriter.add_document(index, %{"text" => "test content"})
       :ok = IndexWriter.commit(index)
@@ -400,10 +390,10 @@ defmodule Muninn.SearchIntegrationTest do
 
   describe "search after index modifications" do
     test "reader sees documents added after its creation if new reader is created", %{
-      test_path: test_path
+      tmp_dir: tmp_dir
     } do
       schema = Schema.new() |> Schema.add_text_field("text", stored: true, indexed: true)
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       # Add first document
       IndexWriter.add_document(index, %{"text" => "first"})
@@ -432,9 +422,9 @@ defmodule Muninn.SearchIntegrationTest do
       assert results_new["total_hits"] == 2
     end
 
-    test "search works correctly after multiple commit cycles", %{test_path: test_path} do
+    test "search works correctly after multiple commit cycles", %{tmp_dir: tmp_dir} do
       schema = Schema.new() |> Schema.add_text_field("text", stored: true, indexed: true)
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       # First batch
       IndexWriter.add_document(index, %{"text" => "batch one"})
@@ -459,14 +449,14 @@ defmodule Muninn.SearchIntegrationTest do
   end
 
   describe "real-world search scenarios" do
-    test "blog search by title and tags", %{test_path: test_path} do
+    test "blog search by title and tags", %{tmp_dir: tmp_dir} do
       schema =
         Schema.new()
         |> Schema.add_text_field("title", stored: true, indexed: true)
         |> Schema.add_text_field("tags", stored: true, indexed: true)
         |> Schema.add_u64_field("views", stored: true, indexed: false)
 
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       posts = [
         %{
@@ -500,7 +490,7 @@ defmodule Muninn.SearchIntegrationTest do
       assert tag_results["total_hits"] == 1
     end
 
-    test "product catalog search", %{test_path: test_path} do
+    test "product catalog search", %{tmp_dir: tmp_dir} do
       schema =
         Schema.new()
         |> Schema.add_text_field("name", stored: true, indexed: true)
@@ -508,7 +498,7 @@ defmodule Muninn.SearchIntegrationTest do
         |> Schema.add_f64_field("price", stored: true, indexed: false)
         |> Schema.add_bool_field("in_stock", stored: true, indexed: false)
 
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       products = [
         %{
@@ -556,13 +546,13 @@ defmodule Muninn.SearchIntegrationTest do
       end
     end
 
-    test "documentation search with ranking", %{test_path: test_path} do
+    test "documentation search with ranking", %{tmp_dir: tmp_dir} do
       schema =
         Schema.new()
         |> Schema.add_text_field("title", stored: true, indexed: true)
         |> Schema.add_text_field("content", stored: true, indexed: true)
 
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       # Documents with varying relevance
       docs = [
@@ -590,9 +580,9 @@ defmodule Muninn.SearchIntegrationTest do
   end
 
   describe "concurrent search operations" do
-    test "multiple concurrent searches work correctly", %{test_path: test_path} do
+    test "multiple concurrent searches work correctly", %{tmp_dir: tmp_dir} do
       schema = Schema.new() |> Schema.add_text_field("text", stored: true, indexed: true)
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       # Add documents
       for i <- 1..50 do

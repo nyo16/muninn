@@ -1,18 +1,12 @@
 defmodule Muninn.CountTest do
-  use ExUnit.Case, async: true
+  use Muninn.IndexCase, async: true
 
-  alias Muninn.{Index, IndexWriter, IndexReader, Searcher, Schema}
-
-  setup do
-    test_path = "/tmp/muninn_count_#{:erlang.unique_integer([:positive])}"
-    on_exit(fn -> Muninn.TestHelpers.safe_rm_rf(test_path) end)
-    {:ok, test_path: test_path}
-  end
+  alias Muninn.{Index, IndexReader, IndexWriter, Schema, Searcher}
 
   describe "count/3" do
-    test "returns 0 on empty index", %{test_path: test_path} do
+    test "returns 0 on empty index", %{tmp_dir: tmp_dir} do
       schema = Schema.new() |> Schema.add_text_field("title", stored: true)
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
       IndexWriter.commit(index)
 
       {:ok, reader} = IndexReader.new(index)
@@ -22,9 +16,9 @@ defmodule Muninn.CountTest do
       assert count == 0
     end
 
-    test "returns correct count for matching documents", %{test_path: test_path} do
+    test "returns correct count for matching documents", %{tmp_dir: tmp_dir} do
       schema = Schema.new() |> Schema.add_text_field("title", stored: true)
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       IndexWriter.add_document(index, %{"title" => "Elixir Programming"})
       IndexWriter.add_document(index, %{"title" => "Elixir in Action"})
@@ -38,9 +32,9 @@ defmodule Muninn.CountTest do
       assert count == 2
     end
 
-    test "returns 0 for non-matching query", %{test_path: test_path} do
+    test "returns 0 for non-matching query", %{tmp_dir: tmp_dir} do
       schema = Schema.new() |> Schema.add_text_field("title", stored: true)
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       IndexWriter.add_document(index, %{"title" => "Elixir Programming"})
       IndexWriter.commit(index)
@@ -52,9 +46,9 @@ defmodule Muninn.CountTest do
       assert count == 0
     end
 
-    test "works with boolean queries", %{test_path: test_path} do
+    test "works with boolean queries", %{tmp_dir: tmp_dir} do
       schema = Schema.new() |> Schema.add_text_field("title", stored: true)
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       IndexWriter.add_document(index, %{"title" => "Elixir and Phoenix"})
       IndexWriter.add_document(index, %{"title" => "Elixir Basics"})

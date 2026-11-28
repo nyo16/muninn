@@ -1,17 +1,11 @@
 defmodule Muninn.AggregationIntegrationTest do
-  use ExUnit.Case, async: true
+  use Muninn.IndexCase, async: true
 
-  alias Muninn.{Index, IndexWriter, IndexReader, Searcher, Schema}
   alias Muninn.Aggregation
   alias Muninn.Aggregation.{Bucket, Metric}
+  alias Muninn.{Index, IndexReader, IndexWriter, Schema, Searcher}
 
-  setup do
-    test_path = "/tmp/muninn_agg_int_#{:erlang.unique_integer([:positive])}"
-    on_exit(fn -> Muninn.TestHelpers.safe_rm_rf(test_path) end)
-    {:ok, test_path: test_path}
-  end
-
-  defp create_product_index(test_path) do
+  defp create_product_index(tmp_dir) do
     schema =
       Schema.new()
       |> Schema.add_text_field("title", stored: true)
@@ -19,7 +13,7 @@ defmodule Muninn.AggregationIntegrationTest do
       |> Schema.add_f64_field("price", stored: true, fast: true)
       |> Schema.add_u64_field("quantity", stored: true, fast: true)
 
-    {:ok, index} = Index.create(test_path, schema)
+    {:ok, index} = Index.create(tmp_dir, schema)
 
     products = [
       %{"title" => "laptop", "category" => "electronics", "price" => 999.0, "quantity" => 5},
@@ -39,8 +33,8 @@ defmodule Muninn.AggregationIntegrationTest do
   end
 
   describe "stats aggregation" do
-    test "computes stats over all documents", %{test_path: test_path} do
-      searcher = create_product_index(test_path)
+    test "computes stats over all documents", %{tmp_dir: tmp_dir} do
+      searcher = create_product_index(tmp_dir)
 
       aggs =
         Aggregation.new()
@@ -57,8 +51,8 @@ defmodule Muninn.AggregationIntegrationTest do
   end
 
   describe "avg aggregation" do
-    test "computes average price", %{test_path: test_path} do
-      searcher = create_product_index(test_path)
+    test "computes average price", %{tmp_dir: tmp_dir} do
+      searcher = create_product_index(tmp_dir)
 
       aggs =
         Aggregation.new()
@@ -70,8 +64,8 @@ defmodule Muninn.AggregationIntegrationTest do
   end
 
   describe "terms aggregation" do
-    test "groups by category", %{test_path: test_path} do
-      searcher = create_product_index(test_path)
+    test "groups by category", %{tmp_dir: tmp_dir} do
+      searcher = create_product_index(tmp_dir)
 
       aggs =
         Aggregation.new()
@@ -94,8 +88,8 @@ defmodule Muninn.AggregationIntegrationTest do
   end
 
   describe "nested aggregations" do
-    test "stats per category", %{test_path: test_path} do
-      searcher = create_product_index(test_path)
+    test "stats per category", %{tmp_dir: tmp_dir} do
+      searcher = create_product_index(tmp_dir)
 
       aggs =
         Aggregation.new()
@@ -116,8 +110,8 @@ defmodule Muninn.AggregationIntegrationTest do
   end
 
   describe "range aggregation" do
-    test "groups by price ranges", %{test_path: test_path} do
-      searcher = create_product_index(test_path)
+    test "groups by price ranges", %{tmp_dir: tmp_dir} do
+      searcher = create_product_index(tmp_dir)
 
       aggs =
         Aggregation.new()
@@ -150,8 +144,8 @@ defmodule Muninn.AggregationIntegrationTest do
   end
 
   describe "histogram aggregation" do
-    test "creates fixed-width buckets", %{test_path: test_path} do
-      searcher = create_product_index(test_path)
+    test "creates fixed-width buckets", %{tmp_dir: tmp_dir} do
+      searcher = create_product_index(tmp_dir)
 
       aggs =
         Aggregation.new()
@@ -161,13 +155,13 @@ defmodule Muninn.AggregationIntegrationTest do
 
       buckets = results["price_hist"]["buckets"]
       assert is_list(buckets)
-      assert length(buckets) > 0
+      assert buckets != []
     end
   end
 
   describe "query-scoped aggregation" do
-    test "aggregates only matching documents", %{test_path: test_path} do
-      searcher = create_product_index(test_path)
+    test "aggregates only matching documents", %{tmp_dir: tmp_dir} do
+      searcher = create_product_index(tmp_dir)
 
       aggs =
         Aggregation.new()
@@ -184,8 +178,8 @@ defmodule Muninn.AggregationIntegrationTest do
   end
 
   describe "multiple aggregations" do
-    test "runs multiple aggregations at once", %{test_path: test_path} do
-      searcher = create_product_index(test_path)
+    test "runs multiple aggregations at once", %{tmp_dir: tmp_dir} do
+      searcher = create_product_index(tmp_dir)
 
       aggs =
         Aggregation.new()
@@ -202,8 +196,8 @@ defmodule Muninn.AggregationIntegrationTest do
   end
 
   describe "error handling" do
-    test "invalid aggregation JSON returns error", %{test_path: test_path} do
-      searcher = create_product_index(test_path)
+    test "invalid aggregation JSON returns error", %{tmp_dir: tmp_dir} do
+      searcher = create_product_index(tmp_dir)
 
       {:error, reason} =
         Searcher.aggregate(searcher, "*", ["title"], "{invalid json")

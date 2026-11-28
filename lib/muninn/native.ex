@@ -65,7 +65,7 @@ defmodule Muninn.Native do
   ## Index functions
 
   @doc false
-  def index_create(_path, _fields_list), do: :erlang.nif_error(:nif_not_loaded)
+  def index_create(_path, _fields_list, _sort_by), do: :erlang.nif_error(:nif_not_loaded)
 
   @doc false
   def index_open(_path), do: :erlang.nif_error(:nif_not_loaded)
@@ -109,6 +109,7 @@ defmodule Muninn.Native do
         _default_fields,
         _snippet_fields,
         _max_snippet_chars,
+        _format,
         _limit
       ),
       do: :erlang.nif_error(:nif_not_loaded)
@@ -184,6 +185,7 @@ defmodule Muninn.Native do
         _distance,
         _transposition_cost_one,
         _max_snippet_chars,
+        _format,
         _limit
       ),
       do: :erlang.nif_error(:nif_not_loaded)
@@ -195,6 +197,17 @@ defmodule Muninn.Native do
   @doc false
   def searcher_search_regex(_searcher, _field_name, _pattern, _limit),
     do: :erlang.nif_error(:nif_not_loaded)
+
+  @doc false
+  def searcher_search_regex_phrase(
+        _searcher,
+        _field_name,
+        _patterns,
+        _slop,
+        _max_expansions,
+        _limit
+      ),
+      do: :erlang.nif_error(:nif_not_loaded)
 
   @doc false
   def searcher_search_more_like_this(
@@ -223,6 +236,6 @@ defmodule Muninn.Native do
       do: :erlang.nif_error(:nif_not_loaded)
 
   @doc false
-  def searcher_aggregate(_searcher, _query_string, _default_fields, _aggs_json),
+  def searcher_aggregate(_searcher, _query_string, _default_fields, _aggs_json, _validate_fields),
     do: :erlang.nif_error(:nif_not_loaded)
 end

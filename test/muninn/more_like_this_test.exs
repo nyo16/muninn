@@ -1,21 +1,15 @@
 defmodule Muninn.MoreLikeThisTest do
-  use ExUnit.Case, async: true
+  use Muninn.IndexCase, async: true
 
-  alias Muninn.{Index, IndexWriter, IndexReader, Searcher, Schema}
-
-  setup do
-    test_path = "/tmp/muninn_mlt_#{:erlang.unique_integer([:positive])}"
-    on_exit(fn -> Muninn.TestHelpers.safe_rm_rf(test_path) end)
-    {:ok, test_path: test_path}
-  end
+  alias Muninn.{Index, IndexReader, IndexWriter, Schema, Searcher}
 
   describe "search_more_like_this/3" do
-    test "finds similar documents", %{test_path: test_path} do
+    test "finds similar documents", %{tmp_dir: tmp_dir} do
       schema =
         Schema.new()
         |> Schema.add_text_field("content", stored: true)
 
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       # Create a corpus with overlapping vocabulary
       docs = [
@@ -56,12 +50,12 @@ defmodule Muninn.MoreLikeThisTest do
       assert Enum.any?(contents, &String.contains?(&1, "elixir"))
     end
 
-    test "returns empty results when no similar documents", %{test_path: test_path} do
+    test "returns empty results when no similar documents", %{tmp_dir: tmp_dir} do
       schema =
         Schema.new()
         |> Schema.add_text_field("content", stored: true)
 
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       IndexWriter.add_document(index, %{"content" => "hello world"})
       IndexWriter.commit(index)
@@ -82,12 +76,12 @@ defmodule Muninn.MoreLikeThisTest do
       assert results["total_hits"] == 0
     end
 
-    test "empty document fields returns error", %{test_path: test_path} do
+    test "empty document fields returns error", %{tmp_dir: tmp_dir} do
       schema =
         Schema.new()
         |> Schema.add_text_field("content", stored: true)
 
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
       IndexWriter.commit(index)
 
       {:ok, reader} = IndexReader.new(index)

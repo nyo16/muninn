@@ -1,16 +1,10 @@
 defmodule Muninn.SnippetsTest do
-  use ExUnit.Case, async: true
+  use Muninn.IndexCase, async: true
 
-  alias Muninn.{Index, IndexWriter, IndexReader, Searcher, Schema}
+  alias Muninn.{Index, IndexReader, IndexWriter, Schema, Searcher}
 
-  setup do
-    test_path = "/tmp/muninn_snippets_#{:erlang.unique_integer([:positive])}"
-    on_exit(fn -> Muninn.TestHelpers.safe_rm_rf(test_path) end)
-    {:ok, test_path: test_path}
-  end
-
-  defp searcher_for(test_path, schema, docs) do
-    {:ok, index} = Index.create(test_path, schema)
+  defp searcher_for(tmp_dir, schema, docs) do
+    {:ok, index} = Index.create(tmp_dir, schema)
     Enum.each(docs, &IndexWriter.add_document(index, &1))
     IndexWriter.commit(index)
     {:ok, reader} = IndexReader.new(index)
@@ -19,14 +13,14 @@ defmodule Muninn.SnippetsTest do
   end
 
   describe "search_with_snippets/5" do
-    test "returns a snippet map for the requested field", %{test_path: test_path} do
+    test "returns a snippet map for the requested field", %{tmp_dir: tmp_dir} do
       schema =
         Schema.new()
         |> Schema.add_text_field("title", stored: true, indexed: true)
         |> Schema.add_text_field("content", stored: true, indexed: true)
 
       searcher =
-        searcher_for(test_path, schema, [
+        searcher_for(tmp_dir, schema, [
           %{"title" => "Elixir Guide", "content" => "learn elixir programming with this guide"}
         ])
 
@@ -40,11 +34,11 @@ defmodule Muninn.SnippetsTest do
       assert is_binary(hit["snippets"]["content"])
     end
 
-    test "highlights the matched term with <b> tags", %{test_path: test_path} do
+    test "highlights the matched term with <b> tags", %{tmp_dir: tmp_dir} do
       schema = Schema.new() |> Schema.add_text_field("content", stored: true, indexed: true)
 
       searcher =
-        searcher_for(test_path, schema, [%{"content" => "learn elixir programming today"}])
+        searcher_for(tmp_dir, schema, [%{"content" => "learn elixir programming today"}])
 
       {:ok, results} =
         Searcher.search_with_snippets(searcher, "elixir", ["content"], ["content"])
@@ -53,14 +47,14 @@ defmodule Muninn.SnippetsTest do
       assert snippet =~ "<b>elixir</b>"
     end
 
-    test "supports multiple snippet fields", %{test_path: test_path} do
+    test "supports multiple snippet fields", %{tmp_dir: tmp_dir} do
       schema =
         Schema.new()
         |> Schema.add_text_field("title", stored: true, indexed: true)
         |> Schema.add_text_field("content", stored: true, indexed: true)
 
       searcher =
-        searcher_for(test_path, schema, [
+        searcher_for(tmp_dir, schema, [
           %{"title" => "elixir basics", "content" => "an elixir tutorial"}
         ])
 
@@ -77,14 +71,14 @@ defmodule Muninn.SnippetsTest do
       assert snippets["content"] =~ "<b>elixir</b>"
     end
 
-    test "max_snippet_chars truncates long content", %{test_path: test_path} do
+    test "max_snippet_chars truncates long content", %{tmp_dir: tmp_dir} do
       schema = Schema.new() |> Schema.add_text_field("content", stored: true, indexed: true)
 
       long =
         String.duplicate("padding words here ", 40) <>
           "elixir " <> String.duplicate("more padding text ", 40)
 
-      searcher = searcher_for(test_path, schema, [%{"content" => long}])
+      searcher = searcher_for(tmp_dir, schema, [%{"content" => long}])
 
       {:ok, results} =
         Searcher.search_with_snippets(searcher, "elixir", ["content"], ["content"],
@@ -98,11 +92,11 @@ defmodule Muninn.SnippetsTest do
       assert String.length(stripped) < String.length(long)
     end
 
-    test "respects the limit option", %{test_path: test_path} do
+    test "respects the limit option", %{tmp_dir: tmp_dir} do
       schema = Schema.new() |> Schema.add_text_field("content", stored: true, indexed: true)
 
       docs = for i <- 1..5, do: %{"content" => "elixir document number #{i}"}
-      searcher = searcher_for(test_path, schema, docs)
+      searcher = searcher_for(tmp_dir, schema, docs)
 
       {:ok, results} =
         Searcher.search_with_snippets(searcher, "elixir", ["content"], ["content"], limit: 2)

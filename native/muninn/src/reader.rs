@@ -1,4 +1,4 @@
-use rustler::{Env, ResourceArc};
+use rustler::ResourceArc;
 use std::panic::RefUnwindSafe;
 use tantivy::IndexReader;
 
@@ -12,6 +12,9 @@ pub struct ReaderResource {
 unsafe impl Send for ReaderResource {}
 unsafe impl Sync for ReaderResource {}
 impl RefUnwindSafe for ReaderResource {}
+
+#[rustler::resource_impl]
+impl rustler::Resource for ReaderResource {}
 
 /// Creates a new IndexReader for the given index
 pub fn reader_new(
@@ -27,9 +30,4 @@ pub fn reader_new(
         .map_err(|e| format!("Failed to create reader: {}", e))?;
 
     Ok(ResourceArc::new(ReaderResource { reader }))
-}
-
-pub fn load(env: Env) -> bool {
-    rustler::resource!(ReaderResource, env);
-    true
 }

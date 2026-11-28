@@ -1,17 +1,11 @@
 defmodule Muninn.PrefixTest do
-  use ExUnit.Case, async: true
+  use Muninn.IndexCase, async: true
 
-  alias Muninn.{Index, IndexWriter, IndexReader, Searcher, Schema}
+  alias Muninn.{Index, IndexReader, IndexWriter, Schema, Searcher}
 
-  setup do
-    test_path = "/tmp/muninn_prefix_#{:erlang.unique_integer([:positive])}"
-    on_exit(fn -> Muninn.TestHelpers.safe_rm_rf(test_path) end)
-    {:ok, test_path: test_path}
-  end
-
-  defp searcher_for(test_path, docs) do
+  defp searcher_for(tmp_dir, docs) do
     schema = Schema.new() |> Schema.add_text_field("title", stored: true, indexed: true)
-    {:ok, index} = Index.create(test_path, schema)
+    {:ok, index} = Index.create(tmp_dir, schema)
     Enum.each(docs, &IndexWriter.add_document(index, &1))
     IndexWriter.commit(index)
     {:ok, reader} = IndexReader.new(index)
@@ -20,9 +14,9 @@ defmodule Muninn.PrefixTest do
   end
 
   describe "search_prefix/4" do
-    test "matches documents whose term starts with the prefix", %{test_path: test_path} do
+    test "matches documents whose term starts with the prefix", %{tmp_dir: tmp_dir} do
       searcher =
-        searcher_for(test_path, [
+        searcher_for(tmp_dir, [
           %{"title" => "Phoenix Framework"},
           %{"title" => "Photography Tips"},
           %{"title" => "Elixir Guide"}
@@ -37,9 +31,9 @@ defmodule Muninn.PrefixTest do
       refute "Elixir Guide" in titles
     end
 
-    test "narrows results as the prefix grows (typeahead)", %{test_path: test_path} do
+    test "narrows results as the prefix grows (typeahead)", %{tmp_dir: tmp_dir} do
       searcher =
-        searcher_for(test_path, [
+        searcher_for(tmp_dir, [
           %{"title" => "program"},
           %{"title" => "programming"},
           %{"title" => "progress"},
@@ -55,17 +49,17 @@ defmodule Muninn.PrefixTest do
       assert r3["total_hits"] == 2
     end
 
-    test "respects the limit option", %{test_path: test_path} do
+    test "respects the limit option", %{tmp_dir: tmp_dir} do
       docs = for i <- 1..10, do: %{"title" => "testitem#{i}"}
-      searcher = searcher_for(test_path, docs)
+      searcher = searcher_for(tmp_dir, docs)
 
       {:ok, results} = Searcher.search_prefix(searcher, "title", "testitem", limit: 5)
 
       assert length(results["hits"]) <= 5
     end
 
-    test "returns no hits for a non-matching prefix", %{test_path: test_path} do
-      searcher = searcher_for(test_path, [%{"title" => "Elixir"}, %{"title" => "Phoenix"}])
+    test "returns no hits for a non-matching prefix", %{tmp_dir: tmp_dir} do
+      searcher = searcher_for(tmp_dir, [%{"title" => "Elixir"}, %{"title" => "Phoenix"}])
 
       {:ok, results} = Searcher.search_prefix(searcher, "title", "zzz", limit: 10)
 

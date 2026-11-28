@@ -1,18 +1,12 @@
 defmodule Muninn.TokenizerTest do
-  use ExUnit.Case, async: true
+  use Muninn.IndexCase, async: true
 
-  alias Muninn.{Index, IndexWriter, IndexReader, Searcher, Schema}
-
-  setup do
-    test_path = "/tmp/muninn_tokenizer_#{:erlang.unique_integer([:positive])}"
-    on_exit(fn -> Muninn.TestHelpers.safe_rm_rf(test_path) end)
-    {:ok, test_path: test_path}
-  end
+  alias Muninn.{Index, IndexReader, IndexWriter, Schema, Searcher}
 
   describe "default tokenizer" do
-    test "splits and lowercases as before", %{test_path: test_path} do
+    test "splits and lowercases as before", %{tmp_dir: tmp_dir} do
       schema = Schema.new() |> Schema.add_text_field("title", stored: true)
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       IndexWriter.add_document(index, %{"title" => "Hello World"})
       IndexWriter.commit(index)
@@ -29,12 +23,12 @@ defmodule Muninn.TokenizerTest do
   end
 
   describe "en_stem tokenizer" do
-    test "stems English words", %{test_path: test_path} do
+    test "stems English words", %{tmp_dir: tmp_dir} do
       schema =
         Schema.new()
         |> Schema.add_text_field("content", stored: true, tokenizer: "en_stem")
 
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       IndexWriter.add_document(index, %{"content" => "running quickly"})
       IndexWriter.add_document(index, %{"content" => "she runs every morning"})
@@ -48,12 +42,12 @@ defmodule Muninn.TokenizerTest do
       assert results["total_hits"] == 2
     end
 
-    test "stemming matches plural forms", %{test_path: test_path} do
+    test "stemming matches plural forms", %{tmp_dir: tmp_dir} do
       schema =
         Schema.new()
         |> Schema.add_text_field("content", stored: true, tokenizer: "en_stem")
 
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       IndexWriter.add_document(index, %{"content" => "the cats sat on the mat"})
       IndexWriter.add_document(index, %{"content" => "a cat on a mat"})
@@ -68,12 +62,12 @@ defmodule Muninn.TokenizerTest do
   end
 
   describe "raw tokenizer" do
-    test "stores entire field value as single token", %{test_path: test_path} do
+    test "stores entire field value as single token", %{tmp_dir: tmp_dir} do
       schema =
         Schema.new()
         |> Schema.add_text_field("category", stored: true, tokenizer: "raw")
 
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       IndexWriter.add_document(index, %{"category" => "Hello World"})
       IndexWriter.commit(index)
@@ -92,12 +86,12 @@ defmodule Muninn.TokenizerTest do
   end
 
   describe "whitespace tokenizer" do
-    test "splits on whitespace only", %{test_path: test_path} do
+    test "splits on whitespace only", %{tmp_dir: tmp_dir} do
       schema =
         Schema.new()
         |> Schema.add_text_field("content", stored: true, tokenizer: "whitespace")
 
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       IndexWriter.add_document(index, %{"content" => "hello-world foo_bar"})
       IndexWriter.commit(index)
@@ -116,13 +110,13 @@ defmodule Muninn.TokenizerTest do
   end
 
   describe "different tokenizers on same schema" do
-    test "fields can use different tokenizers", %{test_path: test_path} do
+    test "fields can use different tokenizers", %{tmp_dir: tmp_dir} do
       schema =
         Schema.new()
         |> Schema.add_text_field("title", stored: true, tokenizer: "default")
         |> Schema.add_text_field("keyword", stored: true, tokenizer: "raw")
 
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       IndexWriter.add_document(index, %{
         "title" => "Hello World",
@@ -144,12 +138,12 @@ defmodule Muninn.TokenizerTest do
   end
 
   describe "invalid tokenizer" do
-    test "returns error for unknown tokenizer", %{test_path: test_path} do
+    test "returns error for unknown tokenizer", %{tmp_dir: tmp_dir} do
       schema =
         Schema.new()
         |> Schema.add_text_field("title", stored: true, tokenizer: "nonexistent")
 
-      assert {:error, reason} = Index.create(test_path, schema)
+      assert {:error, reason} = Index.create(tmp_dir, schema)
       assert reason =~ "Unknown tokenizer"
     end
   end

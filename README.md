@@ -40,17 +40,19 @@ This library embodies that spirit: it flies through your documents, indexes what
 - **Multiple field types**: text, u64, i64, f64, bool, bytes
 - **Custom tokenizers**: Per-field tokenizer support (`default`, `raw`, `en_stem`, `whitespace`)
 - **Flexible schemas**: Define stored, indexed, and fast fields
-- **Advanced queries**: Field-specific search, boolean operators, phrase matching, range queries, regex
+- **Advanced queries**: Field-specific search, boolean operators, phrase matching, range queries, regex, regex phrases
+- **Exists queries**: `field:*` matches documents that have a value in a fast field
 - **Range queries**: Numeric range filtering with flexible boundaries
 - **Fuzzy matching**: Error-tolerant search with Levenshtein distance for handling typos
 - **MoreLikeThis**: Find similar documents by term distribution
-- **Aggregations**: Terms, range, histogram buckets + avg, sum, stats, cardinality metrics with nesting
+- **Aggregations**: Terms, multi-terms, range, histogram, filter buckets + avg, sum, stats, cardinality, percentiles metrics with nesting and optional field validation
 - **Sort by field**: Order results by fast field value instead of relevance score
+- **Index sorting**: Store documents in a fast field's order within each segment; tie-breaker fields for deterministic ordering
 - **Count queries**: Lightweight document counting without retrieval
-- **Highlighting**: HTML snippets with highlighted matching words
+- **Highlighting**: HTML snippets, or byte-offset ranges for custom rendering
 - **Autocomplete**: Prefix search for typeahead functionality (with fuzzy support)
 - **Thread-safe**: Concurrent index operations supported
-- **Production-ready**: Comprehensive error handling and 229+ tests
+- **Production-ready**: Comprehensive error handling, contract and property-based tests
 
 ## Installation
 
@@ -59,14 +61,14 @@ Add `muninn` to your `mix.exs`:
 ```elixir
 def deps do
   [
-    {:muninn, "~> 0.5.5"}
+    {:muninn, "~> 0.6.0"}
   ]
 end
 ```
 
 **Requirements:**
 - Elixir ~> 1.18
-- Rust ~> 1.92 (for compilation, Tantivy 0.26 + Rustler 0.37.2 require Rust 1.91+)
+- Rust ~> 1.92 (for compilation, Tantivy 0.27 + Rustler 0.39 require Rust 1.91+)
 
 ## Quick Start
 
@@ -206,7 +208,30 @@ Returns HTML snippets with matching words wrapped in `<b>` tags:
 # "snippets" => %{
 #   "content" => "<b>Elixir</b> is a functional programming language..."
 # }
+
+# Byte-offset ranges instead of HTML, for custom rendering
+{:ok, results} = Searcher.search_with_snippets(
+  searcher,
+  "elixir",
+  ["content"],
+  ["content"],
+  format: :ranges
+)
+
+# "snippets" => %{
+#   "content" => %{
+#     "fragment" => "Elixir is a functional programming language...",
+#     "fragment_range" => {0, 47},     # byte range within doc["content"]
+#     "highlighted" => [{0, 6}]        # byte ranges within "fragment"
+#   }
+# }
+
+%{"fragment" => fragment, "highlighted" => ranges} = hd(results["hits"])["snippets"]["content"]
+for {start, stop} <- ranges, do: binary_part(fragment, start, stop - start)
+# => ["Elixir"]
 ```
+
+`format: :ranges` is also accepted by `Searcher.search_fuzzy_with_snippets/5`.
 
 ### Prefix Search (Autocomplete)
 
@@ -338,6 +363,30 @@ Efficiently count matching documents without retrieving them:
 # Returns: {:ok, 42}
 ```
 
+### Exists Queries
+
+`field:*` matches documents that have at least one value in `field`. The field
+must be declared `fast: true` (any type); every match scores `1.0`.
+
+```elixir
+{:ok, with_status} = Searcher.count(searcher, "status:*", ["title"])
+{:ok, results} = Searcher.search_query(searcher, "title:laptop AND status:*", ["title"])
+{:ok, missing} = Searcher.count(searcher, "title:laptop -status:*", ["title"])
+```
+
+### Regex Phrase Search
+
+Phrase search where each position is a regex over indexed (lowercased) terms:
+
+```elixir
+# "laptop pro", "laptops professional", ... but not "pro laptop"
+{:ok, results} = Searcher.search_regex_phrase(searcher, "title", ["lap.*", "pro.*"])
+
+# Allow one extra word in between, cap the number of expanded terms
+{:ok, results} =
+  Searcher.search_regex_phrase(searcher, "title", ["lap.*", "pro"], slop: 1, max_expansions: 1_000)
+```
+
 ### Sort by Field Value
 
 Sort results by a fast field instead of relevance score:
@@ -365,7 +414,31 @@ Sort results by a fast field instead of relevance score:
 # %{"sort_value" => 5000, "doc" => %{"title" => "Popular Item", ...}}
 ```
 
-> **Note:** Sort fields must be numeric (u64, i64, f64) with `fast: true` in the schema.
+> **Note:** Sort fields must be numeric (u64, i64, f64) with `fast: true` in the schema, or a tie-breaker field.
+
+### Index Sorting and Tie-Breaker Fields
+
+An index can store documents in a fast field's order. Ordering applies **within each
+segment** (a commit may write several segments, one per indexing thread), so equal-score
+results such as `"*"` come back sorted segment by segment. Use `search_query_sorted/5`
+for a global order.
+
+```elixir
+schema =
+  Schema.new()
+  |> Schema.add_text_field("title", stored: true)
+  |> Schema.add_i64_field("published_at", stored: true, fast: true)
+  |> Schema.add_tie_breaker_field("tie")
+
+{:ok, index} = Muninn.Index.create("/tmp/articles", schema, sort_by: {"published_at", :desc})
+
+# Tie-breaker values are assigned by Tantivy (supplied values are ignored):
+# consecutive within a segment and preserved across merges.
+{:ok, results} = Searcher.search_query_sorted(searcher, "*", ["title"], "tie")
+```
+
+`sort_by` accepts fast `u64`, `i64`, `f64`, `text`, and `bytes` fields. It is fixed at
+creation and restored by `Index.open/1`.
 
 ### Aggregations
 
@@ -427,9 +500,31 @@ aggs = Aggregation.new()
 
 > **Note:** Aggregated fields must have `fast: true` in the schema. For text field aggregation (e.g., terms), use `tokenizer: "raw"` with `fast: true`.
 
-**Available Bucket Aggregations:** `Bucket.terms/2`, `Bucket.range/2`, `Bucket.histogram/3`, `Bucket.filter/1`
+```elixir
+# Group by several fields at once; "key" is a list, one element per field
+aggs = Aggregation.new()
+  |> Aggregation.add("by_cat_status",
+    Bucket.multi_terms(["category", {"status", missing: "unknown"}], order: %{"_key" => "asc"})
+  )
+# buckets: [%{"key" => ["books", "inactive"], "key_as_string" => "books|inactive", "doc_count" => 1}, ...]
 
-**Available Metric Aggregations:** `Metric.avg/1`, `Metric.sum/1`, `Metric.min/1`, `Metric.max/1`, `Metric.stats/1`, `Metric.count/1`, `Metric.cardinality/2`, `Metric.percentiles/2`
+# Filter bucket takes a query string
+aggs = Aggregation.new()
+  |> Aggregation.add("active",
+    Bucket.filter("status:active") |> Aggregation.sub("avg_price", Metric.avg("price"))
+  )
+
+# Sum that is nil (not 0.0) when no document contributed a value
+Metric.sum("price", none_if_no_match: true)
+
+# Turn silently-empty results for unknown / non-fast fields into errors
+{:error, "The field does not exist: 'prcie'"} =
+  Searcher.aggregate(searcher, "*", ["title"], %{"x" => Metric.avg("prcie")}, validate_fields: true)
+```
+
+**Available Bucket Aggregations:** `Bucket.terms/2`, `Bucket.multi_terms/2`, `Bucket.range/2`, `Bucket.histogram/3`, `Bucket.filter/1`
+
+**Available Metric Aggregations:** `Metric.avg/1`, `Metric.sum/2`, `Metric.min/1`, `Metric.max/1`, `Metric.stats/1`, `Metric.count/1`, `Metric.cardinality/2`, `Metric.percentiles/2`
 
 ## Field Types
 
@@ -441,6 +536,7 @@ aggs = Aggregation.new()
 | `f64` | 64-bit floating point | Prices, ratings, coordinates |
 | `bool` | Boolean values | Flags, states (published, active) |
 | `bytes` | Arbitrary binary data | Embeddings, serialized data, hashes |
+| `tie_breaker` | `i64` fast field assigned by Tantivy (`Schema.add_tie_breaker_field/2`, no options) | Deterministic secondary sort order |
 
 **Field Options:**
 - `stored: true/false` - Store the original value (retrievable in search results)
@@ -568,7 +664,7 @@ View at `doc/index.html`
 
 ## Development Status
 
-**Current:** Phase 8 Complete - Tantivy 0.26.0 Features
+**Current:** Phase 8 Complete - Tantivy 0.27.0 Features
 
 **Implemented:**
 - Schema definition and validation
@@ -589,7 +685,7 @@ View at `doc/index.html`
 - Bytes field type for binary data
 - Fast fields for columnar storage
 - Transaction support (commit/rollback)
-- Upgraded to Tantivy 0.26.0 (crates.io)
+- Upgraded to Tantivy 0.27.0 (crates.io)
 
 **Roadmap:**
 - QueryParser integration for fuzzy syntax (`term~N`)

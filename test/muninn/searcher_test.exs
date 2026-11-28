@@ -1,30 +1,20 @@
 defmodule Muninn.SearcherTest do
-  use ExUnit.Case, async: true
+  use Muninn.IndexCase, async: true
 
-  alias Muninn.{Index, IndexWriter, IndexReader, Searcher, Schema, Query}
-
-  setup do
-    test_path = "/tmp/muninn_searcher_#{:erlang.unique_integer([:positive])}"
-
-    on_exit(fn ->
-      Muninn.TestHelpers.safe_rm_rf(test_path)
-    end)
-
-    {:ok, test_path: test_path}
-  end
+  alias Muninn.{Index, IndexReader, IndexWriter, Query, Schema, Searcher}
 
   describe "IndexReader" do
-    test "creates reader from index", %{test_path: test_path} do
+    test "creates reader from index", %{tmp_dir: tmp_dir} do
       schema = Schema.new() |> Schema.add_text_field("title", stored: true, indexed: true)
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       {:ok, reader} = IndexReader.new(index)
       assert is_reference(reader)
     end
 
-    test "can create multiple readers from same index", %{test_path: test_path} do
+    test "can create multiple readers from same index", %{tmp_dir: tmp_dir} do
       schema = Schema.new() |> Schema.add_text_field("title", stored: true, indexed: true)
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       {:ok, reader1} = IndexReader.new(index)
       {:ok, reader2} = IndexReader.new(index)
@@ -35,15 +25,15 @@ defmodule Muninn.SearcherTest do
       assert is_reference(reader3)
     end
 
-    test "reader can be created from reopened index", %{test_path: test_path} do
+    test "reader can be created from reopened index", %{tmp_dir: tmp_dir} do
       schema = Schema.new() |> Schema.add_text_field("title", stored: true, indexed: true)
-      {:ok, index1} = Index.create(test_path, schema)
+      {:ok, index1} = Index.create(tmp_dir, schema)
 
       IndexWriter.add_document(index1, %{"title" => "test"})
       IndexWriter.commit(index1)
 
       # Reopen index
-      {:ok, index2} = Index.open(test_path)
+      {:ok, index2} = Index.open(tmp_dir)
       {:ok, reader} = IndexReader.new(index2)
 
       assert is_reference(reader)
@@ -51,9 +41,9 @@ defmodule Muninn.SearcherTest do
   end
 
   describe "Searcher" do
-    test "creates searcher from reader", %{test_path: test_path} do
+    test "creates searcher from reader", %{tmp_dir: tmp_dir} do
       schema = Schema.new() |> Schema.add_text_field("title", stored: true, indexed: true)
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       {:ok, reader} = IndexReader.new(index)
       {:ok, searcher} = Searcher.new(reader)
@@ -61,9 +51,9 @@ defmodule Muninn.SearcherTest do
       assert is_reference(searcher)
     end
 
-    test "can create multiple searchers from same reader", %{test_path: test_path} do
+    test "can create multiple searchers from same reader", %{tmp_dir: tmp_dir} do
       schema = Schema.new() |> Schema.add_text_field("title", stored: true, indexed: true)
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       {:ok, reader} = IndexReader.new(index)
 
@@ -76,9 +66,9 @@ defmodule Muninn.SearcherTest do
   end
 
   describe "basic term search" do
-    test "finds documents by exact term match", %{test_path: test_path} do
+    test "finds documents by exact term match", %{tmp_dir: tmp_dir} do
       schema = Schema.new() |> Schema.add_text_field("title", stored: true, indexed: true)
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       IndexWriter.add_document(index, %{"title" => "hello world"})
       IndexWriter.add_document(index, %{"title" => "goodbye world"})
@@ -99,9 +89,9 @@ defmodule Muninn.SearcherTest do
       assert hit["score"] > 0
     end
 
-    test "finds multiple documents matching term", %{test_path: test_path} do
+    test "finds multiple documents matching term", %{tmp_dir: tmp_dir} do
       schema = Schema.new() |> Schema.add_text_field("title", stored: true, indexed: true)
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       docs = [
         %{"title" => "hello world"},
@@ -127,9 +117,9 @@ defmodule Muninn.SearcherTest do
       end
     end
 
-    test "returns empty results when no matches", %{test_path: test_path} do
+    test "returns empty results when no matches", %{tmp_dir: tmp_dir} do
       schema = Schema.new() |> Schema.add_text_field("title", stored: true, indexed: true)
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       IndexWriter.add_document(index, %{"title" => "hello world"})
       IndexWriter.commit(index)
@@ -144,9 +134,9 @@ defmodule Muninn.SearcherTest do
       assert results["hits"] == []
     end
 
-    test "search is case-insensitive due to tokenization", %{test_path: test_path} do
+    test "search is case-insensitive due to tokenization", %{tmp_dir: tmp_dir} do
       schema = Schema.new() |> Schema.add_text_field("title", stored: true, indexed: true)
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       IndexWriter.add_document(index, %{"title" => "HELLO WORLD"})
       IndexWriter.commit(index)
@@ -163,9 +153,9 @@ defmodule Muninn.SearcherTest do
   end
 
   describe "search result format" do
-    test "results contain total_hits and hits array", %{test_path: test_path} do
+    test "results contain total_hits and hits array", %{tmp_dir: tmp_dir} do
       schema = Schema.new() |> Schema.add_text_field("text", stored: true, indexed: true)
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       IndexWriter.add_document(index, %{"text" => "test"})
       IndexWriter.commit(index)
@@ -183,9 +173,9 @@ defmodule Muninn.SearcherTest do
       assert is_list(results["hits"])
     end
 
-    test "each hit contains score and doc", %{test_path: test_path} do
+    test "each hit contains score and doc", %{tmp_dir: tmp_dir} do
       schema = Schema.new() |> Schema.add_text_field("text", stored: true, indexed: true)
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       IndexWriter.add_document(index, %{"text" => "test content"})
       IndexWriter.commit(index)
@@ -205,9 +195,9 @@ defmodule Muninn.SearcherTest do
       assert is_map(hit["doc"])
     end
 
-    test "scores are positive floats", %{test_path: test_path} do
+    test "scores are positive floats", %{tmp_dir: tmp_dir} do
       schema = Schema.new() |> Schema.add_text_field("text", stored: true, indexed: true)
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       for i <- 1..5 do
         IndexWriter.add_document(index, %{"text" => "item #{i} searchterm"})
@@ -229,7 +219,7 @@ defmodule Muninn.SearcherTest do
   end
 
   describe "Query.Term" do
-    test "creates term query struct", %{test_path: _test_path} do
+    test "creates term query struct", %{tmp_dir: _tmp_dir} do
       query = Query.term("field", "value")
 
       assert query.__struct__ == Muninn.Query.Term
@@ -246,9 +236,9 @@ defmodule Muninn.SearcherTest do
   end
 
   describe "search options" do
-    test "accepts limit option", %{test_path: test_path} do
+    test "accepts limit option", %{tmp_dir: tmp_dir} do
       schema = Schema.new() |> Schema.add_text_field("text", stored: true, indexed: true)
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       for i <- 1..5 do
         IndexWriter.add_document(index, %{"text" => "doc #{i}"})
@@ -265,9 +255,9 @@ defmodule Muninn.SearcherTest do
       assert length(results["hits"]) == 3
     end
 
-    test "uses default limit when not specified", %{test_path: test_path} do
+    test "uses default limit when not specified", %{tmp_dir: tmp_dir} do
       schema = Schema.new() |> Schema.add_text_field("text", stored: true, indexed: true)
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       IndexWriter.add_document(index, %{"text" => "test"})
       IndexWriter.commit(index)

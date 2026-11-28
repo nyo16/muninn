@@ -1,26 +1,16 @@
 defmodule Muninn.QueryParserTest do
-  use ExUnit.Case, async: true
+  use Muninn.IndexCase, async: true
 
-  alias Muninn.{Index, IndexWriter, IndexReader, Searcher, Schema}
-
-  setup do
-    test_path = "/tmp/muninn_query_parser_#{:erlang.unique_integer([:positive])}"
-
-    on_exit(fn ->
-      Muninn.TestHelpers.safe_rm_rf(test_path)
-    end)
-
-    {:ok, test_path: test_path}
-  end
+  alias Muninn.{Index, IndexReader, IndexWriter, Schema, Searcher}
 
   describe "field-specific search (field:value)" do
-    test "searches specific field with colon syntax", %{test_path: test_path} do
+    test "searches specific field with colon syntax", %{tmp_dir: tmp_dir} do
       schema =
         Schema.new()
         |> Schema.add_text_field("title", stored: true, indexed: true)
         |> Schema.add_text_field("content", stored: true, indexed: true)
 
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       IndexWriter.add_document(index, %{"title" => "elixir guide", "content" => "rust is fast"})
 
@@ -41,14 +31,14 @@ defmodule Muninn.QueryParserTest do
       assert List.first(results["hits"])["doc"]["title"] == "elixir guide"
     end
 
-    test "searches specific field among multiple fields", %{test_path: test_path} do
+    test "searches specific field among multiple fields", %{tmp_dir: tmp_dir} do
       schema =
         Schema.new()
         |> Schema.add_text_field("title", stored: true, indexed: true)
         |> Schema.add_text_field("author", stored: true, indexed: true)
         |> Schema.add_text_field("content", stored: true, indexed: true)
 
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       IndexWriter.add_document(index, %{
         "title" => "Phoenix Framework",
@@ -74,13 +64,13 @@ defmodule Muninn.QueryParserTest do
       assert List.first(results["hits"])["doc"]["author"] == "Chris McCord"
     end
 
-    test "field:value doesn't match other fields", %{test_path: test_path} do
+    test "field:value doesn't match other fields", %{tmp_dir: tmp_dir} do
       schema =
         Schema.new()
         |> Schema.add_text_field("title", stored: true, indexed: true)
         |> Schema.add_text_field("content", stored: true, indexed: true)
 
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       IndexWriter.add_document(index, %{"title" => "other", "content" => "phoenix framework"})
       IndexWriter.commit(index)
@@ -96,12 +86,12 @@ defmodule Muninn.QueryParserTest do
   end
 
   describe "boolean AND queries" do
-    test "finds documents matching both terms with AND", %{test_path: test_path} do
+    test "finds documents matching both terms with AND", %{tmp_dir: tmp_dir} do
       schema =
         Schema.new()
         |> Schema.add_text_field("content", stored: true, indexed: true)
 
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       IndexWriter.add_document(index, %{"content" => "elixir is great"})
       IndexWriter.add_document(index, %{"content" => "phoenix is great"})
@@ -117,13 +107,13 @@ defmodule Muninn.QueryParserTest do
       assert String.contains?(List.first(results["hits"])["doc"]["content"], "elixir phoenix")
     end
 
-    test "AND with field-specific queries", %{test_path: test_path} do
+    test "AND with field-specific queries", %{tmp_dir: tmp_dir} do
       schema =
         Schema.new()
         |> Schema.add_text_field("title", stored: true, indexed: true)
         |> Schema.add_text_field("content", stored: true, indexed: true)
 
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       IndexWriter.add_document(index, %{"title" => "elixir guide", "content" => "web stuff"})
 
@@ -150,12 +140,12 @@ defmodule Muninn.QueryParserTest do
       assert String.contains?(hit["doc"]["content"], "phoenix")
     end
 
-    test "returns empty for AND when one term missing", %{test_path: test_path} do
+    test "returns empty for AND when one term missing", %{tmp_dir: tmp_dir} do
       schema =
         Schema.new()
         |> Schema.add_text_field("content", stored: true, indexed: true)
 
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       IndexWriter.add_document(index, %{"content" => "elixir programming"})
       IndexWriter.commit(index)
@@ -170,12 +160,12 @@ defmodule Muninn.QueryParserTest do
   end
 
   describe "boolean OR queries" do
-    test "finds documents matching either term with OR", %{test_path: test_path} do
+    test "finds documents matching either term with OR", %{tmp_dir: tmp_dir} do
       schema =
         Schema.new()
         |> Schema.add_text_field("content", stored: true, indexed: true)
 
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       IndexWriter.add_document(index, %{"content" => "elixir programming"})
       IndexWriter.add_document(index, %{"content" => "rust programming"})
@@ -194,13 +184,13 @@ defmodule Muninn.QueryParserTest do
       assert "rust programming" in contents
     end
 
-    test "OR with field-specific queries", %{test_path: test_path} do
+    test "OR with field-specific queries", %{tmp_dir: tmp_dir} do
       schema =
         Schema.new()
         |> Schema.add_text_field("title", stored: true, indexed: true)
         |> Schema.add_text_field("content", stored: true, indexed: true)
 
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       IndexWriter.add_document(index, %{"title" => "elixir guide", "content" => "basics"})
       IndexWriter.add_document(index, %{"title" => "other", "content" => "phoenix framework"})
@@ -216,12 +206,12 @@ defmodule Muninn.QueryParserTest do
       assert results["total_hits"] == 2
     end
 
-    test "OR matches at least one term", %{test_path: test_path} do
+    test "OR matches at least one term", %{tmp_dir: tmp_dir} do
       schema =
         Schema.new()
         |> Schema.add_text_field("content", stored: true, indexed: true)
 
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       IndexWriter.add_document(index, %{"content" => "elixir only"})
       IndexWriter.commit(index)
@@ -236,12 +226,12 @@ defmodule Muninn.QueryParserTest do
   end
 
   describe "phrase queries" do
-    test "finds exact phrase with quotes", %{test_path: test_path} do
+    test "finds exact phrase with quotes", %{tmp_dir: tmp_dir} do
       schema =
         Schema.new()
         |> Schema.add_text_field("content", stored: true, indexed: true)
 
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       IndexWriter.add_document(index, %{"content" => "functional programming is great"})
       IndexWriter.add_document(index, %{"content" => "programming with functional style"})
@@ -257,13 +247,13 @@ defmodule Muninn.QueryParserTest do
       assert List.first(results["hits"])["doc"]["content"] == "functional programming is great"
     end
 
-    test "phrase query with field specifier", %{test_path: test_path} do
+    test "phrase query with field specifier", %{tmp_dir: tmp_dir} do
       schema =
         Schema.new()
         |> Schema.add_text_field("title", stored: true, indexed: true)
         |> Schema.add_text_field("content", stored: true, indexed: true)
 
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       IndexWriter.add_document(index, %{
         "title" => "web framework guide",
@@ -283,12 +273,12 @@ defmodule Muninn.QueryParserTest do
       assert List.first(results["hits"])["doc"]["title"] == "web framework guide"
     end
 
-    test "phrase query doesn't match non-adjacent words", %{test_path: test_path} do
+    test "phrase query doesn't match non-adjacent words", %{tmp_dir: tmp_dir} do
       schema =
         Schema.new()
         |> Schema.add_text_field("content", stored: true, indexed: true)
 
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       IndexWriter.add_document(index, %{"content" => "elixir is a great language"})
       IndexWriter.commit(index)
@@ -303,12 +293,12 @@ defmodule Muninn.QueryParserTest do
   end
 
   describe "required (+) and excluded (-) terms" do
-    test "required term with + prefix", %{test_path: test_path} do
+    test "required term with + prefix", %{tmp_dir: tmp_dir} do
       schema =
         Schema.new()
         |> Schema.add_text_field("content", stored: true, indexed: true)
 
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       IndexWriter.add_document(index, %{"content" => "elixir phoenix"})
       IndexWriter.add_document(index, %{"content" => "elixir ecto"})
@@ -328,12 +318,12 @@ defmodule Muninn.QueryParserTest do
       end
     end
 
-    test "excluded term with - prefix", %{test_path: test_path} do
+    test "excluded term with - prefix", %{tmp_dir: tmp_dir} do
       schema =
         Schema.new()
         |> Schema.add_text_field("content", stored: true, indexed: true)
 
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       IndexWriter.add_document(index, %{"content" => "elixir phoenix web"})
       IndexWriter.add_document(index, %{"content" => "elixir ecto database"})
@@ -353,12 +343,12 @@ defmodule Muninn.QueryParserTest do
       end
     end
 
-    test "combining + and - operators", %{test_path: test_path} do
+    test "combining + and - operators", %{tmp_dir: tmp_dir} do
       schema =
         Schema.new()
         |> Schema.add_text_field("content", stored: true, indexed: true)
 
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       IndexWriter.add_document(index, %{"content" => "elixir web draft"})
       IndexWriter.add_document(index, %{"content" => "elixir web published"})
@@ -376,12 +366,12 @@ defmodule Muninn.QueryParserTest do
   end
 
   describe "complex queries" do
-    test "combining AND, OR with parentheses", %{test_path: test_path} do
+    test "combining AND, OR with parentheses", %{tmp_dir: tmp_dir} do
       schema =
         Schema.new()
         |> Schema.add_text_field("content", stored: true, indexed: true)
 
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       IndexWriter.add_document(index, %{"content" => "elixir web phoenix"})
       IndexWriter.add_document(index, %{"content" => "elixir concurrent otp"})
@@ -402,14 +392,14 @@ defmodule Muninn.QueryParserTest do
       assert "elixir concurrent otp" in contents
     end
 
-    test "complex field-specific with boolean operators", %{test_path: test_path} do
+    test "complex field-specific with boolean operators", %{tmp_dir: tmp_dir} do
       schema =
         Schema.new()
         |> Schema.add_text_field("title", stored: true, indexed: true)
         |> Schema.add_text_field("content", stored: true, indexed: true)
         |> Schema.add_text_field("tags", stored: true, indexed: true)
 
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       IndexWriter.add_document(index, %{
         "title" => "elixir web guide",
@@ -444,12 +434,12 @@ defmodule Muninn.QueryParserTest do
       assert results["total_hits"] == 2
     end
 
-    test "phrase combined with boolean", %{test_path: test_path} do
+    test "phrase combined with boolean", %{tmp_dir: tmp_dir} do
       schema =
         Schema.new()
         |> Schema.add_text_field("content", stored: true, indexed: true)
 
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       IndexWriter.add_document(index, %{"content" => "functional programming in elixir"})
       IndexWriter.add_document(index, %{"content" => "object oriented programming in java"})
@@ -474,13 +464,13 @@ defmodule Muninn.QueryParserTest do
   end
 
   describe "default fields behavior" do
-    test "searches across all default fields when no field specified", %{test_path: test_path} do
+    test "searches across all default fields when no field specified", %{tmp_dir: tmp_dir} do
       schema =
         Schema.new()
         |> Schema.add_text_field("title", stored: true, indexed: true)
         |> Schema.add_text_field("content", stored: true, indexed: true)
 
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       IndexWriter.add_document(index, %{"title" => "elixir basics", "content" => "other"})
       IndexWriter.add_document(index, %{"title" => "other", "content" => "elixir advanced"})
@@ -495,13 +485,13 @@ defmodule Muninn.QueryParserTest do
       assert results["total_hits"] == 2
     end
 
-    test "single default field works correctly", %{test_path: test_path} do
+    test "single default field works correctly", %{tmp_dir: tmp_dir} do
       schema =
         Schema.new()
         |> Schema.add_text_field("title", stored: true, indexed: true)
         |> Schema.add_text_field("content", stored: true, indexed: true)
 
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       IndexWriter.add_document(index, %{"title" => "elixir guide", "content" => "rust content"})
       IndexWriter.add_document(index, %{"title" => "rust guide", "content" => "elixir content"})
@@ -519,12 +509,12 @@ defmodule Muninn.QueryParserTest do
   end
 
   describe "error handling" do
-    test "returns error for invalid field name", %{test_path: test_path} do
+    test "returns error for invalid field name", %{tmp_dir: tmp_dir} do
       schema =
         Schema.new()
         |> Schema.add_text_field("title", stored: true, indexed: true)
 
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
       IndexWriter.commit(index)
 
       {:ok, reader} = IndexReader.new(index)
@@ -536,12 +526,12 @@ defmodule Muninn.QueryParserTest do
       assert String.contains?(reason, "not found in schema")
     end
 
-    test "returns error for malformed query", %{test_path: test_path} do
+    test "returns error for malformed query", %{tmp_dir: tmp_dir} do
       schema =
         Schema.new()
         |> Schema.add_text_field("title", stored: true, indexed: true)
 
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
       IndexWriter.commit(index)
 
       {:ok, reader} = IndexReader.new(index)
@@ -555,12 +545,12 @@ defmodule Muninn.QueryParserTest do
   end
 
   describe "case insensitivity" do
-    test "query parser is case insensitive", %{test_path: test_path} do
+    test "query parser is case insensitive", %{tmp_dir: tmp_dir} do
       schema =
         Schema.new()
         |> Schema.add_text_field("content", stored: true, indexed: true)
 
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       IndexWriter.add_document(index, %{"content" => "Elixir Programming Language"})
       IndexWriter.commit(index)

@@ -1,4 +1,4 @@
-use rustler::{Env, ResourceArc, Term};
+use rustler::{ResourceArc, Term};
 use std::collections::HashMap;
 use tantivy::schema::FieldType;
 use tantivy::{TantivyDocument, Term as TantivyTerm};
@@ -70,6 +70,9 @@ pub fn writer_add_document(
                     if let Ok(bin) = value.decode::<rustler::Binary>() {
                         tantivy_doc.add_bytes(field, bin.as_slice());
                     }
+                }
+                FieldType::TieBreaker => {
+                    // Tantivy assigns tie-breaker values itself; supplied values are ignored.
                 }
                 _ => {
                     // Unsupported field type, skip
@@ -212,8 +215,4 @@ pub fn writer_rollback(index_res: ResourceArc<IndexResource>) -> Result<(), Stri
     }
 
     Ok(())
-}
-
-pub fn load(_env: Env) -> bool {
-    true
 }

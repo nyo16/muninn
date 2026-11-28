@@ -1,22 +1,12 @@
 defmodule Muninn.RangeQueryTest do
-  use ExUnit.Case, async: true
+  use Muninn.IndexCase, async: true
 
-  alias Muninn.{Index, IndexWriter, IndexReader, Searcher, Schema}
-
-  setup do
-    test_path = "/tmp/muninn_range_#{:erlang.unique_integer([:positive])}"
-
-    on_exit(fn ->
-      Muninn.TestHelpers.safe_rm_rf(test_path)
-    end)
-
-    {:ok, test_path: test_path}
-  end
+  alias Muninn.{Index, IndexReader, IndexWriter, Schema, Searcher}
 
   describe "QueryParser range syntax" do
-    test "u64 inclusive range [low TO high]", %{test_path: test_path} do
+    test "u64 inclusive range [low TO high]", %{tmp_dir: tmp_dir} do
       schema = Schema.new() |> Schema.add_u64_field("count", stored: true, indexed: true)
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       IndexWriter.add_document(index, %{"count" => 50})
       IndexWriter.add_document(index, %{"count" => 100})
@@ -37,9 +27,9 @@ defmodule Muninn.RangeQueryTest do
       assert 1000 in counts
     end
 
-    test "f64 range for prices", %{test_path: test_path} do
+    test "f64 range for prices", %{tmp_dir: tmp_dir} do
       schema = Schema.new() |> Schema.add_f64_field("price", stored: true, indexed: true)
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       IndexWriter.add_document(index, %{"price" => 9.99})
       IndexWriter.add_document(index, %{"price" => 49.99})
@@ -58,9 +48,9 @@ defmodule Muninn.RangeQueryTest do
       assert 99.99 in prices
     end
 
-    test "i64 range for negative numbers", %{test_path: test_path} do
+    test "i64 range for negative numbers", %{tmp_dir: tmp_dir} do
       schema = Schema.new() |> Schema.add_i64_field("temp", stored: true, indexed: true)
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       IndexWriter.add_document(index, %{"temp" => -20})
       IndexWriter.add_document(index, %{"temp" => -10})
@@ -81,9 +71,9 @@ defmodule Muninn.RangeQueryTest do
       assert 10 in temps
     end
 
-    test "open-ended range with wildcard", %{test_path: test_path} do
+    test "open-ended range with wildcard", %{tmp_dir: tmp_dir} do
       schema = Schema.new() |> Schema.add_u64_field("views", stored: true, indexed: true)
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       IndexWriter.add_document(index, %{"views" => 100})
       IndexWriter.add_document(index, %{"views" => 500})
@@ -99,13 +89,13 @@ defmodule Muninn.RangeQueryTest do
       assert List.first(results["hits"])["doc"]["views"] == 5000
     end
 
-    test "range combined with text search", %{test_path: test_path} do
+    test "range combined with text search", %{tmp_dir: tmp_dir} do
       schema =
         Schema.new()
         |> Schema.add_text_field("category", stored: true, indexed: true)
         |> Schema.add_f64_field("price", stored: true, indexed: true)
 
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       IndexWriter.add_document(index, %{"category" => "electronics", "price" => 99.99})
       IndexWriter.add_document(index, %{"category" => "books", "price" => 19.99})
@@ -130,9 +120,9 @@ defmodule Muninn.RangeQueryTest do
   end
 
   describe "search_range_u64/5" do
-    test "inclusive both bounds", %{test_path: test_path} do
+    test "inclusive both bounds", %{tmp_dir: tmp_dir} do
       schema = Schema.new() |> Schema.add_u64_field("value", stored: true, indexed: true)
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       IndexWriter.add_document(index, %{"value" => 10})
       IndexWriter.add_document(index, %{"value" => 50})
@@ -148,9 +138,9 @@ defmodule Muninn.RangeQueryTest do
       assert results["total_hits"] == 3
     end
 
-    test "inclusive lower bound only", %{test_path: test_path} do
+    test "inclusive lower bound only", %{tmp_dir: tmp_dir} do
       schema = Schema.new() |> Schema.add_u64_field("value", stored: true, indexed: true)
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       IndexWriter.add_document(index, %{"value" => 10})
       IndexWriter.add_document(index, %{"value" => 50})
@@ -170,9 +160,9 @@ defmodule Muninn.RangeQueryTest do
       refute 100 in values
     end
 
-    test "exclusive both bounds", %{test_path: test_path} do
+    test "exclusive both bounds", %{tmp_dir: tmp_dir} do
       schema = Schema.new() |> Schema.add_u64_field("value", stored: true, indexed: true)
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       IndexWriter.add_document(index, %{"value" => 10})
       IndexWriter.add_document(index, %{"value" => 50})
@@ -189,9 +179,9 @@ defmodule Muninn.RangeQueryTest do
       assert List.first(results["hits"])["doc"]["value"] == 50
     end
 
-    test "returns error for non-u64 field", %{test_path: test_path} do
+    test "returns error for non-u64 field", %{tmp_dir: tmp_dir} do
       schema = Schema.new() |> Schema.add_text_field("text", stored: true, indexed: true)
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
       IndexWriter.commit(index)
 
       {:ok, reader} = IndexReader.new(index)
@@ -204,9 +194,9 @@ defmodule Muninn.RangeQueryTest do
   end
 
   describe "search_range_i64/5" do
-    test "range spanning negative and positive", %{test_path: test_path} do
+    test "range spanning negative and positive", %{tmp_dir: tmp_dir} do
       schema = Schema.new() |> Schema.add_i64_field("offset", stored: true, indexed: true)
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       IndexWriter.add_document(index, %{"offset" => -100})
       IndexWriter.add_document(index, %{"offset" => -50})
@@ -227,9 +217,9 @@ defmodule Muninn.RangeQueryTest do
       assert 50 in offsets
     end
 
-    test "only negative values", %{test_path: test_path} do
+    test "only negative values", %{tmp_dir: tmp_dir} do
       schema = Schema.new() |> Schema.add_i64_field("value", stored: true, indexed: true)
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       IndexWriter.add_document(index, %{"value" => -100})
       IndexWriter.add_document(index, %{"value" => -50})
@@ -247,9 +237,9 @@ defmodule Muninn.RangeQueryTest do
   end
 
   describe "search_range_f64/5" do
-    test "decimal ranges", %{test_path: test_path} do
+    test "decimal ranges", %{tmp_dir: tmp_dir} do
       schema = Schema.new() |> Schema.add_f64_field("rating", stored: true, indexed: true)
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       IndexWriter.add_document(index, %{"rating" => 2.5})
       IndexWriter.add_document(index, %{"rating" => 3.7})
@@ -268,9 +258,9 @@ defmodule Muninn.RangeQueryTest do
       assert 4.8 in ratings
     end
 
-    test "precise boundary matching", %{test_path: test_path} do
+    test "precise boundary matching", %{tmp_dir: tmp_dir} do
       schema = Schema.new() |> Schema.add_f64_field("value", stored: true, indexed: true)
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       IndexWriter.add_document(index, %{"value" => 10.0})
       IndexWriter.add_document(index, %{"value" => 10.5})
@@ -288,9 +278,9 @@ defmodule Muninn.RangeQueryTest do
   end
 
   describe "limit parameter" do
-    test "respects limit in range queries", %{test_path: test_path} do
+    test "respects limit in range queries", %{tmp_dir: tmp_dir} do
       schema = Schema.new() |> Schema.add_u64_field("value", stored: true, indexed: true)
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       for i <- 1..10 do
         IndexWriter.add_document(index, %{"value" => i * 10})
@@ -308,9 +298,9 @@ defmodule Muninn.RangeQueryTest do
   end
 
   describe "edge cases" do
-    test "empty range returns no results", %{test_path: test_path} do
+    test "empty range returns no results", %{tmp_dir: tmp_dir} do
       schema = Schema.new() |> Schema.add_u64_field("value", stored: true, indexed: true)
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       IndexWriter.add_document(index, %{"value" => 100})
       IndexWriter.commit(index)
@@ -323,9 +313,9 @@ defmodule Muninn.RangeQueryTest do
       assert results["total_hits"] == 0
     end
 
-    test "single value range", %{test_path: test_path} do
+    test "single value range", %{tmp_dir: tmp_dir} do
       schema = Schema.new() |> Schema.add_u64_field("value", stored: true, indexed: true)
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       IndexWriter.add_document(index, %{"value" => 50})
       IndexWriter.commit(index)

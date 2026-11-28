@@ -1,4 +1,4 @@
-use rustler::{Env, ResourceArc};
+use rustler::ResourceArc;
 use tantivy::schema::{
     BytesOptions, NumericOptions, Schema, SchemaBuilder, TextFieldIndexing, TextOptions,
 };
@@ -7,6 +7,9 @@ use tantivy::schema::{
 pub struct SchemaResource {
     pub schema: Schema,
 }
+
+#[rustler::resource_impl]
+impl rustler::Resource for SchemaResource {}
 
 /// Field definition from Elixir - Using tuple (name, type, stored, indexed, fast, tokenizer)
 pub type FieldDef = (String, String, bool, bool, bool, String);
@@ -55,7 +58,7 @@ pub fn build_schema(schema_def: SchemaDef) -> Result<Schema, String> {
                 }
 
                 if fast {
-                    text_options = text_options.set_fast(Some("raw"));
+                    text_options = text_options.set_fast(tantivy::tokenizer::RAW_TOKENIZER_NAME);
                 }
 
                 schema_builder.add_text_field(&name, text_options);
@@ -116,6 +119,10 @@ pub fn build_schema(schema_def: SchemaDef) -> Result<Schema, String> {
 
                 schema_builder.add_bytes_field(&name, bytes_options);
             }
+            "tie_breaker" => {
+                // Tantivy assigns the values itself; stored/indexed/fast/tokenizer do not apply.
+                schema_builder.add_tie_breaker_field(&name);
+            }
             _ => {
                 return Err(format!("Unsupported field type: {}", field_type));
             }
@@ -130,9 +137,4 @@ pub fn build_schema(schema_def: SchemaDef) -> Result<Schema, String> {
 pub fn schema_build(schema_def: SchemaDef) -> Result<ResourceArc<SchemaResource>, rustler::Error> {
     let schema = build_schema(schema_def).map_err(|e| rustler::Error::Term(Box::new(e)))?;
     Ok(ResourceArc::new(SchemaResource { schema }))
-}
-
-pub fn load(env: Env) -> bool {
-    rustler::resource!(SchemaResource, env);
-    true
 }
