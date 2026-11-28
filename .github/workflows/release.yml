@@ -20,6 +20,8 @@ on:
 #   Swatinem/rust-cache                v2.9.3  -> d1527c8f67ef9af357290475d4af4b0fab8f12e0
 #   philss/rustler-precompiled-action  v1.1.4  -> 853ac56183f29a080304df3ff8a194b5bbdc24cc
 #   actions/attest-build-provenance    v3.2.0  -> 96278af6caaf10aea03fd8d33a09a777ca52d62f
+#   actions/upload-artifact            v7.0.2  -> cf430e030ddbb5b0abf93d22962f4752f3646cd9
+#   actions/download-artifact          v8.0.2  -> 9000827ccba6bdab643e8b6fd33ac0654aef8333
 # Re-resolve with `git ls-remote https://github.com/<owner>/<repo> 'refs/tags/v*'`
 # and take the dereferenced (`^{}`) line when the tag is annotated.
 #
@@ -30,6 +32,12 @@ on:
 #
 # Release flow: bump @version in mix.exs + CHANGELOG on master, then push tag
 # `v<version>`. The tag must equal mix.exs @version (checked, never rewritten).
+#
+# master only accepts pull requests (repository ruleset) and Actions may not
+# open them, so the generated checksum file never goes to master from here.
+# `checksum` hands it to `publish` as a workflow artifact, attaches it to the
+# GitHub release, and pushes branch `checksums/v<version>`; merge that branch
+# through a PR ("Update checksums <version>") after the release.
 
 # Jobs that need more ask for it themselves.
 permissions:
@@ -207,19 +215,8 @@ jobs:
       MUNINN_BUILD: "true"
       VERSION: ${{ needs.version.outputs.version }}
     steps:
-      # master, not the tag: this job pushes the generated checksum file to
-      # master. `publish` builds the Hex package from the tag.
+      # The tag: checksums describe the binaries built from this tree.
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          ref: master
-
-      - name: master must carry the released version
-        run: |
-          MIX_VERSION="$(sed -n 's/^  @version "\([^"]*\)"$/\1/p' mix.exs)"
-          if [ "$MIX_VERSION" != "$VERSION" ]; then
-            echo "::error::master mix.exs @version is '${MIX_VERSION}', tag is v${VERSION}; tag a commit on master"
-            exit 1
-          fi
 
       - uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1
         with:
@@ -301,28 +298,36 @@ jobs:
           done < /tmp/expected_artifacts.txt
           test "$missing" -eq 0
 
-      - name: Commit the checksum file
+      - name: Hand the checksum file to the publish job
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: checksum
+          path: checksum-Elixir.Muninn.Native.exs
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Attach the checksum file to the release
         env:
+          GH_TOKEN: ${{ github.token }}
           TAG_NAME: ${{ github.ref_name }}
+        run: gh release upload "$TAG_NAME" checksum-Elixir.Muninn.Native.exs --clobber
+
+      - name: Push the checksum file to a branch for a PR into master
+        env:
+          GH_REPO: ${{ github.repository }}
         run: |
+          branch="checksums/v${VERSION}"
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
           git add checksum-Elixir.Muninn.Native.exs
           if git diff --staged --quiet; then
-            echo "No changes"
+            echo "checksum file unchanged; nothing to push"
             exit 0
           fi
-          git commit -m "Update checksums for ${TAG_NAME}"
-          for attempt in 1 2 3 4 5; do
-            if git push origin HEAD:master; then
-              exit 0
-            fi
-            echo "Push rejected (attempt ${attempt}); rebasing onto origin/master"
-            git fetch origin master
-            git rebase origin/master
-          done
-          echo "Failed to push checksum commit after 5 attempts"
-          exit 1
+          git commit -m "Update checksums ${VERSION}"
+          git push --force origin "HEAD:refs/heads/${branch}"
+          echo "::notice::Open a PR from ${branch} into master: https://github.com/${GH_REPO}/compare/master...${branch}"
 
   publish:
     name: Publish to Hex
@@ -336,22 +341,22 @@ jobs:
       MIX_ENV: dev
       VERSION: ${{ needs.version.outputs.version }}
     steps:
-      # The tag, not master: master can move after `checksum` pushed to it, so
-      # the package source must be the tree the binaries were built from.
+      # The tag: the package source must be the tree the binaries were built from.
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           ref: ${{ github.ref }}
-          # No git token beside the Hex key. The fetch below is anonymous; the
-          # repository is public.
+          # No git token beside the Hex key.
           persist-credentials: false
 
-      - name: Take the generated checksum file from master
-        run: |
-          # The one file that legitimately comes from master: `checksum`
-          # generated it from the artifacts now on the release.
-          git fetch --no-tags --depth 1 origin master
-          git checkout FETCH_HEAD -- checksum-Elixir.Muninn.Native.exs
-          cat checksum-Elixir.Muninn.Native.exs
+      # Generated by `checksum` from the artifacts now on the release; the tag's
+      # own copy describes the previous version.
+      - name: Take the generated checksum file
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: checksum
+          path: .
+
+      - run: cat checksum-Elixir.Muninn.Native.exs
 
       - uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1
         with:

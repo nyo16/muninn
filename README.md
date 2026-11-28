@@ -61,7 +61,7 @@ Add `muninn` to your `mix.exs`:
 ```elixir
 def deps do
   [
-    {:muninn, "~> 0.5.5"}
+    {:muninn, "~> 0.6.0"}
   ]
 end
 ```

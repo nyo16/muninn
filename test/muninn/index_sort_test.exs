@@ -80,17 +80,19 @@ defmodule Muninn.IndexSortTest do
   end
 
   test "sort setting is restored by Index.open/1", %{tmp_dir: tmp_dir} do
-    # Create, write, and release the index (and its writer lock) in another process.
+    # Create, write, and drop the first index handle in another process.
     Task.async(fn ->
       {:ok, index} = Index.create(tmp_dir, schema(), sort_by: {"ts", :desc})
       add_and_commit(index, Enum.shuffle(1..50))
     end)
     |> Task.await()
 
-    :erlang.garbage_collect()
-
     {:ok, index} = Index.open(tmp_dir)
-    add_and_commit(index, Enum.shuffle(51..@n))
+    # The first handle's writer lock is released by the NIF resource destructor,
+    # which runs asynchronously after the Task exits (observed on OTP 27 CI).
+    # Muninn has no close API, so wait for the lock instead of assuming it.
+    :ok = add_when_unlocked(index, docs(Enum.shuffle(51..@n)), 100)
+    :ok = IndexWriter.commit(index)
 
     runs = segment_runs(searcher(index))
     assert runs |> List.flatten() |> Enum.sort() == Enum.to_list(1..@n)
@@ -98,6 +100,21 @@ defmodule Muninn.IndexSortTest do
 
     for run <- runs do
       assert run == Enum.sort(run, :desc)
+    end
+  end
+
+  defp add_when_unlocked(index, docs, attempts) do
+    case IndexWriter.add_documents(index, docs) do
+      {:error, reason} when attempts > 0 ->
+        if reason =~ "LockBusy" do
+          Process.sleep(50)
+          add_when_unlocked(index, docs, attempts - 1)
+        else
+          {:error, reason}
+        end
+
+      result ->
+        result
     end
   end
 

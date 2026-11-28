@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## [Unreleased]
+## [0.6.0] - 2026-11-28
 
 ### Added
 - **Multi-terms aggregation**: `Bucket.multi_terms/2` groups by several fast fields (`key` is a list; per-field `missing:`; `:size`, `:segment_size`, `:min_doc_count`, `:order`, `:show_term_doc_count_error`)
