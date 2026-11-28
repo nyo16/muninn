@@ -1,38 +1,20 @@
 %{
-  "libmuninn-v0.5.5-nif-2.15-aarch64-apple-darwin.so.tar.gz" =>
-    "sha256:9995a94dc78e5040c5fc648d853a66797cca6c8691761679b0de01fb054ca4d1",
-  "libmuninn-v0.5.5-nif-2.15-aarch64-unknown-linux-gnu.so.tar.gz" =>
-    "sha256:0a7311a515688bcbda8fca3a9e73a31cff68cbf7a2d12eda178d1af0f95e0f01",
-  "libmuninn-v0.5.5-nif-2.15-aarch64-unknown-linux-musl.so.tar.gz" =>
-    "sha256:0b09b1dba2592240c7545636158235ed4a879d229c65e883f34d7ae88d94c0ca",
-  "libmuninn-v0.5.5-nif-2.15-x86_64-apple-darwin.so.tar.gz" =>
-    "sha256:e3f83f0816741e9ff1f699b626dc2e4acc198958b591286b920468c02741ca57",
-  "libmuninn-v0.5.5-nif-2.15-x86_64-unknown-linux-gnu--legacy_cpu.so.tar.gz" =>
-    "sha256:dacec17a90430ad23cb1b3efa683b8993abfa9042aabc02c025f7b5d76acd3e7",
-  "libmuninn-v0.5.5-nif-2.15-x86_64-unknown-linux-gnu.so.tar.gz" =>
-    "sha256:1312000d31852c40d302acfb61c27a2d6491fa2d17dbfb31e8f772c2330c70b6",
-  "libmuninn-v0.5.5-nif-2.15-x86_64-unknown-linux-musl.so.tar.gz" =>
-    "sha256:d602e3c7f358619ea3c9a029710405d7cb4c65cd3dfa174b7ff581b5baaf7dc2",
-  "libmuninn-v0.5.5-nif-2.16-aarch64-apple-darwin.so.tar.gz" =>
-    "sha256:8913670090d81c527dd58a2d49cc44714b515ca87ca53f3d1ed6670e503681e3",
-  "libmuninn-v0.5.5-nif-2.16-aarch64-unknown-linux-gnu.so.tar.gz" =>
-    "sha256:f48da3da1e81d362a68612ef62f32b594ac00cb6a2de3fc801518540429f0f9b",
-  "libmuninn-v0.5.5-nif-2.16-aarch64-unknown-linux-musl.so.tar.gz" =>
-    "sha256:05ab73241a1da9841c8d65d089d26d7f0dae2dbd91584d4fb84e043d116775d2",
-  "libmuninn-v0.5.5-nif-2.16-x86_64-apple-darwin.so.tar.gz" =>
-    "sha256:031926a751facc912b3615f294eedd5a43ed43e3e49fe55bea73aa63b985645b",
-  "libmuninn-v0.5.5-nif-2.16-x86_64-unknown-linux-gnu--legacy_cpu.so.tar.gz" =>
-    "sha256:edfaddd3dd0c597fbd83109a6c107451284565e9cc0c9b3cac9de800e02908a0",
-  "libmuninn-v0.5.5-nif-2.16-x86_64-unknown-linux-gnu.so.tar.gz" =>
-    "sha256:c4fed16ebb1d58e7f241cee152bf7f1ad3f90eb6b4532118601ec13ada4f830d",
-  "libmuninn-v0.5.5-nif-2.16-x86_64-unknown-linux-musl.so.tar.gz" =>
-    "sha256:931539669b797d4804c271a9b28166521a31265d9eaa35e7c77601320cf0a8e3",
-  "muninn-v0.5.5-nif-2.15-x86_64-pc-windows-gnu--legacy_cpu.dll.tar.gz" =>
-    "sha256:721c13675ccdeca08f61ae8276af9a851a5a043376197f874544d8a1ff39b7d4",
-  "muninn-v0.5.5-nif-2.15-x86_64-pc-windows-gnu.dll.tar.gz" =>
-    "sha256:daed62d49121053f1f039561b673f1f27bad49be98444382e5d9d569f0d21b31",
-  "muninn-v0.5.5-nif-2.16-x86_64-pc-windows-gnu--legacy_cpu.dll.tar.gz" =>
-    "sha256:1055246bca71b832f121918f478666d5fb9b709f98801bb75ad7a36638d7d371",
-  "muninn-v0.5.5-nif-2.16-x86_64-pc-windows-gnu.dll.tar.gz" =>
-    "sha256:aabef9e6e9f604140b3dcbbcd9c35ba479573f26c0c6f3a781a1ffbe7569d8f0"
+  "libmuninn-v0.6.0-nif-2.15-aarch64-apple-darwin.so.tar.gz" => "sha256:e441ac3d210d328fae417cc8cfd44ef06ca6d683f6cd23f533e3e39ac421233a",
+  "libmuninn-v0.6.0-nif-2.15-aarch64-unknown-linux-gnu.so.tar.gz" => "sha256:776bc7836f921453c2acd949acf00182da6aa241a83efbbbef429ad5cf4e55cd",
+  "libmuninn-v0.6.0-nif-2.15-aarch64-unknown-linux-musl.so.tar.gz" => "sha256:7b8f9fb3d235c8936631ef6530eb1c0836eb5c1784c868e10c71726528958f9b",
+  "libmuninn-v0.6.0-nif-2.15-x86_64-apple-darwin.so.tar.gz" => "sha256:ef1654168a6ccb415915c8efb36b6c99d602af6035e7ac01f8caf63420201a41",
+  "libmuninn-v0.6.0-nif-2.15-x86_64-unknown-linux-gnu--legacy_cpu.so.tar.gz" => "sha256:0637c268415b4635637ef7382bdeaebe1ebbda7a4c63b76ca5ee1d10c5b3da53",
+  "libmuninn-v0.6.0-nif-2.15-x86_64-unknown-linux-gnu.so.tar.gz" => "sha256:58173c9ffa57f7926e65ac5227126279015f7d080aa4b943520b77658846b3b2",
+  "libmuninn-v0.6.0-nif-2.15-x86_64-unknown-linux-musl.so.tar.gz" => "sha256:b9698d5aaf8f6efc6c1162ef4855409e0047833a2b2d1b70b290536e163311d7",
+  "libmuninn-v0.6.0-nif-2.16-aarch64-apple-darwin.so.tar.gz" => "sha256:372a4de1b3b78defbfd58b689e5e15a1f92121eb39af4ed4ea4505b84ee31ee7",
+  "libmuninn-v0.6.0-nif-2.16-aarch64-unknown-linux-gnu.so.tar.gz" => "sha256:0993f51ae64162b3d1f5a104341ee9fb9d1c85ecb6a3ccfb837cd9ba9e42da13",
+  "libmuninn-v0.6.0-nif-2.16-aarch64-unknown-linux-musl.so.tar.gz" => "sha256:b77c6d29babd25d890196040d751052f6d8ba7b55a5939e88be2d998360ff615",
+  "libmuninn-v0.6.0-nif-2.16-x86_64-apple-darwin.so.tar.gz" => "sha256:cb24d7566f8b2de7945b99fc64e06864abf8f0a086a2c8b306bd1e1eff572e9b",
+  "libmuninn-v0.6.0-nif-2.16-x86_64-unknown-linux-gnu--legacy_cpu.so.tar.gz" => "sha256:861d2106852257f9bfac9b866bf1aca1d8987ae7268f0f3d78991c213b223d7d",
+  "libmuninn-v0.6.0-nif-2.16-x86_64-unknown-linux-gnu.so.tar.gz" => "sha256:0d6fee36434326c50a61e914b69b54f9dffa44117c70b4bdcd48824da1432ea8",
+  "libmuninn-v0.6.0-nif-2.16-x86_64-unknown-linux-musl.so.tar.gz" => "sha256:5563302a7508aba0e5058e81e8440ab5da8178ad57160213dc3a0502585cabd7",
+  "muninn-v0.6.0-nif-2.15-x86_64-pc-windows-gnu--legacy_cpu.dll.tar.gz" => "sha256:445193183121f7c20dde663372110c2e1f4ed0ef5547518cbf17074815d6ca74",
+  "muninn-v0.6.0-nif-2.15-x86_64-pc-windows-gnu.dll.tar.gz" => "sha256:0629993d02912a23c96e07cb5caf2e668c7d930007711aae8fa053142d1e007d",
+  "muninn-v0.6.0-nif-2.16-x86_64-pc-windows-gnu--legacy_cpu.dll.tar.gz" => "sha256:71373c68c7b136aaf7756dd4ee0e1e5aa98cff262ee255c95505e04089dfb429",
+  "muninn-v0.6.0-nif-2.16-x86_64-pc-windows-gnu.dll.tar.gz" => "sha256:5e1b2c46d706bcafbf104763de4ee0108c17b58b4e83c1b3f5ad37583d7124f0",
 }
