@@ -100,6 +100,8 @@ defmodule Muninn.Searcher do
   - **Required terms**: `+elixir phoenix` (elixir is required)
   - **Excluded terms**: `elixir -draft` (exclude draft)
   - **Combining**: `title:elixir AND (content:phoenix OR content:otp)`
+  - **Exists**: `status:*` matches documents that have any value in `status`
+    (see "Exists queries" below)
 
   ## Parameters
 
@@ -117,6 +119,15 @@ defmodule Muninn.Searcher do
   > Note: `total_hits` is the number of hits returned in this response — capped by
   > `:limit` and equal to `length(results["hits"])`, not the total number of
   > matching documents. Use `count/3` for the full match count regardless of limit.
+
+  ## Exists queries
+
+  `field:*` matches every document with at least one value in `field`. The
+  field must be declared `fast: true` (any type: text, numeric, bool, bytes);
+  whether it is indexed does not matter. Every match scores `1.0`. Using a
+  field that is not fast returns `{:error, reason}` mentioning
+  `"not a fast field"`. Combine it with other clauses as usual, e.g.
+  `title:laptop AND status:*`. The same syntax works in `count/3`.
 
   ## Examples
 
@@ -182,6 +193,7 @@ defmodule Muninn.Searcher do
     * `opts` - Keyword list of options:
       - `:limit` - Maximum number of results to return (default: 10)
       - `:max_snippet_chars` - Maximum characters per snippet (default: 150)
+      - `:format` - `:html` (default) or `:ranges` (see below)
 
   ## Returns
 
@@ -207,6 +219,22 @@ defmodule Muninn.Searcher do
           }
         ]
       }
+
+  With `format: :ranges`, each snippet is a map instead of an HTML string, so
+  you can render highlights yourself:
+
+      %{
+        "fragment" => "Learn about elixir and phoenix",
+        "fragment_range" => {0, 30},
+        "highlighted" => [{12, 18}, {23, 30}]
+      }
+
+  All offsets are **byte** offsets. `fragment_range` is `{start, end}` of the
+  fragment within the field value returned in `"doc"`, and each
+  `highlighted` `{start, end}` is relative to `"fragment"`, so
+  `binary_part(fragment, start, end - start)` yields the matched text. Offsets
+  always fall on UTF-8 character boundaries. A document whose field has no
+  match yields `"fragment" => ""` and no highlights.
 
   ## Examples
 
@@ -254,14 +282,24 @@ defmodule Muninn.Searcher do
     limit = Keyword.get(opts, :limit, 10)
     max_snippet_chars = Keyword.get(opts, :max_snippet_chars, 150)
 
-    Native.searcher_search_with_snippets(
-      searcher,
-      query_string,
-      default_fields,
-      snippet_fields,
-      max_snippet_chars,
-      limit
-    )
+    with {:ok, format} <- snippet_format(opts) do
+      Native.searcher_search_with_snippets(
+        searcher,
+        query_string,
+        default_fields,
+        snippet_fields,
+        max_snippet_chars,
+        format,
+        limit
+      )
+    end
+  end
+
+  defp snippet_format(opts) do
+    case Keyword.get(opts, :format, :html) do
+      format when format in [:html, :ranges] -> {:ok, format}
+      other -> {:error, "invalid :format #{inspect(other)}; expected :html or :ranges"}
+    end
   end
 
   @doc """
@@ -574,10 +612,7 @@ defmodule Muninn.Searcher do
     transposition = Keyword.get(opts, :transposition, true)
     limit = Keyword.get(opts, :limit, 10)
 
-    # Validate distance
-    unless distance in 0..2 do
-      {:error, "Distance must be between 0 and 2"}
-    else
+    if distance in 0..2 do
       Native.searcher_search_fuzzy(
         searcher,
         field_name,
@@ -586,6 +621,8 @@ defmodule Muninn.Searcher do
         transposition,
         limit
       )
+    else
+      {:error, "Distance must be between 0 and 2"}
     end
   end
 
@@ -621,9 +658,7 @@ defmodule Muninn.Searcher do
     transposition = Keyword.get(opts, :transposition, true)
     limit = Keyword.get(opts, :limit, 10)
 
-    unless distance in 0..2 do
-      {:error, "Distance must be between 0 and 2"}
-    else
+    if distance in 0..2 do
       Native.searcher_search_fuzzy_prefix(
         searcher,
         field_name,
@@ -632,6 +667,8 @@ defmodule Muninn.Searcher do
         transposition,
         limit
       )
+    else
+      {:error, "Distance must be between 0 and 2"}
     end
   end
 
@@ -651,6 +688,7 @@ defmodule Muninn.Searcher do
     - `:distance` - Maximum Levenshtein distance (0-2, default: 1)
     - `:transposition` - Count swaps as single edit (default: true)
     - `:max_snippet_chars` - Maximum snippet length (default: 150)
+    - `:format` - `:html` (default) or `:ranges`; see `search_with_snippets/5`
     - `:limit` - Maximum results (default: 10)
 
   ## Examples
@@ -679,19 +717,22 @@ defmodule Muninn.Searcher do
     max_snippet_chars = Keyword.get(opts, :max_snippet_chars, 150)
     limit = Keyword.get(opts, :limit, 10)
 
-    unless distance in 0..2 do
-      {:error, "Distance must be between 0 and 2"}
+    if distance in 0..2 do
+      with {:ok, format} <- snippet_format(opts) do
+        Native.searcher_search_fuzzy_with_snippets(
+          searcher,
+          field_name,
+          term,
+          snippet_fields,
+          distance,
+          transposition,
+          max_snippet_chars,
+          format,
+          limit
+        )
+      end
     else
-      Native.searcher_search_fuzzy_with_snippets(
-        searcher,
-        field_name,
-        term,
-        snippet_fields,
-        distance,
-        transposition,
-        max_snippet_chars,
-        limit
-      )
+      {:error, "Distance must be between 0 and 2"}
     end
   end
 
@@ -703,12 +744,16 @@ defmodule Muninn.Searcher do
   ## Parameters
 
     * `searcher` - The searcher to use
-    * `query_string` - The query string with natural syntax
+    * `query_string` - The query string with natural syntax (including
+      `field:*` exists queries, see `search_query/4`)
     * `default_fields` - List of field names to search when no field is specified
 
   ## Examples
 
       {:ok, count} = Muninn.Searcher.count(searcher, "elixir", ["title", "content"])
+
+      # Documents that have any value in the fast field "status"
+      {:ok, with_status} = Muninn.Searcher.count(searcher, "status:*", ["title"])
 
   """
   @spec count(t(), String.t(), list(String.t())) ::
@@ -745,6 +790,61 @@ defmodule Muninn.Searcher do
       when is_binary(field_name) and is_binary(pattern) do
     limit = Keyword.get(opts, :limit, 10)
     Native.searcher_search_regex(searcher, field_name, pattern, limit)
+  end
+
+  @doc """
+  Searches for a phrase where each position is matched by a regex.
+
+  `patterns` is a list of at least two regexes; the `n`-th pattern must match
+  the term at the `n`-th position of the phrase. Like `search_regex/4`,
+  patterns match indexed terms (lowercased and tokenized by the default
+  tokenizer), not the original text.
+
+  ## Parameters
+
+    * `searcher` - The searcher to use
+    * `field_name` - An indexed text field
+    * `patterns` - List of at least two regex patterns
+    * `opts` - Keyword list of options:
+      - `:slop` - Number of extra positions allowed between terms (default: 0).
+        Moving a term costs 1 per position, so swapping two terms costs 2.
+      - `:max_expansions` - Maximum number of index terms the patterns may match in
+        total (default: 16_384). Exceeding it returns `{:error, reason}`.
+      - `:limit` - Maximum number of results (default: 10)
+
+  ## Examples
+
+      # "laptop pro", "laptops professional", ...
+      {:ok, results} = Muninn.Searcher.search_regex_phrase(searcher, "title", ["lap.*", "pro.*"])
+
+      # Allow one word in between: "laptop ultra pro"
+      {:ok, results} =
+        Muninn.Searcher.search_regex_phrase(searcher, "title", ["lap.*", "pro"], slop: 1)
+
+  """
+  @spec search_regex_phrase(t(), String.t(), [String.t()], keyword()) ::
+          {:ok, map()} | {:error, String.t()}
+  def search_regex_phrase(searcher, field_name, patterns, opts \\ [])
+
+  def search_regex_phrase(searcher, field_name, [_, _ | _] = patterns, opts)
+      when is_binary(field_name) do
+    slop = Keyword.get(opts, :slop, 0)
+    max_expansions = Keyword.get(opts, :max_expansions, 16_384)
+    limit = Keyword.get(opts, :limit, 10)
+
+    Native.searcher_search_regex_phrase(
+      searcher,
+      field_name,
+      patterns,
+      slop,
+      max_expansions,
+      limit
+    )
+  end
+
+  def search_regex_phrase(_searcher, field_name, patterns, _opts)
+      when is_binary(field_name) and is_list(patterns) do
+    {:error, "Regex phrase query requires at least two patterns"}
   end
 
   @doc """
@@ -812,8 +912,8 @@ defmodule Muninn.Searcher do
   @doc """
   Executes a search sorted by a fast field value instead of relevance score.
 
-  Requires the sort field to be a numeric type (u64, i64, f64) with `fast: true`
-  in the schema.
+  Requires the sort field to be a `fast: true` numeric field (u64, i64, f64)
+  or a tie-breaker field (see `Muninn.Schema.add_tie_breaker_field/2`).
 
   ## Parameters
 
@@ -870,7 +970,13 @@ defmodule Muninn.Searcher do
     * `query_string` - Query to scope which documents are aggregated (use `"*"` for all)
     * `default_fields` - Default fields for the query parser
     * `aggregations` - Aggregation request as a map (from builder DSL) or JSON string
-    * `opts` - Reserved for future options
+    * `opts` - Keyword list of options:
+      - `:validate_fields` - When `true`, return an error if any aggregated field
+        does not exist or is not a fast field, instead of Tantivy's default of
+        silently producing empty buckets / `nil` values (default: `false`).
+        Errors look like `"The field does not exist: 'nope'"` or
+        `"Schema error: 'Field 'title' is not a fast field. Aggregations require fast fields.'"`
+        (wording comes from Tantivy). Fields in sub-aggregations are checked too.
 
   ## Examples
 
@@ -880,18 +986,31 @@ defmodule Muninn.Searcher do
 
       {:ok, results} = Muninn.Searcher.aggregate(searcher, "*", ["title"], aggs)
 
+      {:error, reason} =
+        Muninn.Searcher.aggregate(searcher, "*", ["title"], %{"x" => %{"avg" => %{"field" => "nope"}}},
+          validate_fields: true
+        )
+
   """
   @spec aggregate(t(), String.t(), list(String.t()), map() | String.t(), keyword()) ::
           {:ok, map()} | {:error, String.t()}
-  def aggregate(searcher, query_string, default_fields, aggregations, _opts \\ [])
+  def aggregate(searcher, query_string, default_fields, aggregations, opts \\ [])
       when is_binary(query_string) and is_list(default_fields) do
+    validate_fields = Keyword.get(opts, :validate_fields, false)
+
     aggs_json =
       case aggregations do
         json when is_binary(json) -> json
         map when is_map(map) -> Jason.encode!(map)
       end
 
-    case Native.searcher_aggregate(searcher, query_string, default_fields, aggs_json) do
+    case Native.searcher_aggregate(
+           searcher,
+           query_string,
+           default_fields,
+           aggs_json,
+           validate_fields
+         ) do
       {:ok, result_json} -> {:ok, Jason.decode!(result_json)}
       {:error, _} = error -> error
     end

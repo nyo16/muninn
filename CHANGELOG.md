@@ -2,6 +2,39 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Added
+- **Multi-terms aggregation**: `Bucket.multi_terms/2` groups by several fast fields (`key` is a list; per-field `missing:`; `:size`, `:segment_size`, `:min_doc_count`, `:order`, `:show_term_doc_count_error`)
+- **Sum options**: `Metric.sum/2` with `:missing` and `:none_if_no_match` (`nil` instead of `0.0` when nothing matched)
+- **Aggregation field validation**: `Searcher.aggregate/5` option `validate_fields: true` returns an error for unknown or non-fast fields instead of empty/`nil` results (default `false`)
+- **Index sorting**: `Index.create/3` option `sort_by: {field, :asc | :desc}` stores documents in that fast field's order within each segment; persisted and restored by `Index.open/1`
+- **Tie-breaker fields**: `Schema.add_tie_breaker_field/2`; sortable via `Searcher.search_query_sorted/5`
+- **Structured snippets**: `format: :ranges` for `Searcher.search_with_snippets/5` and `Searcher.search_fuzzy_with_snippets/5` returns `fragment`, `fragment_range`, and `highlighted` byte offsets
+- **Regex phrase queries**: `Searcher.search_regex_phrase/4` with `:slop`, `:max_expansions`, `:limit`
+- Documented `field:*` exists queries (fast fields) for `Searcher.search_query/4` and `Searcher.count/3`
+
+### Fixed
+- `Bucket.filter/1` now takes a query string (`Bucket.filter("status:active")`). The documented map form never worked: Tantivy rejected it with `missing field 'type'`
+- `Searcher.search_fuzzy_with_snippets/5` never highlighted anything (snippets were always `""`) and ignored `:max_snippet_chars`
+
+### Removed
+- `Muninn.hello/0` (`mix new` placeholder)
+
+### Changed
+- Updated Tantivy from 0.26.1 to 0.27.0 (crates.io)
+  - Query parser: fixes for exponential parse time, panics on malformed input, `*^2` boosts
+  - Aggregation fixes (multivalued double counting, cross-segment numeric term merging) and large speedups
+  - Range queries with fractional bounds on integer fields no longer match truncated values
+  - `en_stem` now uses `frostem` (replaces unmaintained `rust-stemmers`)
+- Updated Rustler crate from 0.37 to 0.39 and Hex `rustler` to 0.38
+  - Resources now registered via `#[rustler::resource_impl]`; removed deprecated `resource!` macro and `on_load` hook
+- Updated `rustler_precompiled` from 0.8 to 0.10
+- NIF arities changed (`index_create/3`, `searcher_aggregate/5`, snippet NIFs, new `searcher_search_regex_phrase/6`); precompiled artifacts and checksums must be regenerated for the release
+- Test suite: shared `Muninn.IndexCase` (ExUnit `:tmp_dir`), aggregation contract tests, StreamData property tests, and a 90% coverage gate (`mix test --cover` in CI)
+- CI split into setup/format/credo (`--strict`)/dialyzer/rust/test jobs with build caching; release workflow publishes from a draft release, generates and commits checksums, and publishes to Hex from the `hex` environment
+- Updated `credo` to 1.7.19
+
 ## [0.5.5] - 2026-06-13
 
 ### Changed

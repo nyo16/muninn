@@ -1,21 +1,10 @@
 defmodule Muninn.IntegrationTest do
-  use ExUnit.Case, async: true
+  use Muninn.IndexCase, async: true
 
   alias Muninn.{Index, Schema}
 
-  setup do
-    # Create unique test directory for each test
-    test_path = "/tmp/muninn_integration_#{:erlang.unique_integer([:positive])}"
-
-    on_exit(fn ->
-      Muninn.TestHelpers.safe_rm_rf(test_path)
-    end)
-
-    {:ok, test_path: test_path}
-  end
-
   describe "full workflow: schema -> index -> open" do
-    test "can create schema, create index, and reopen it", %{test_path: test_path} do
+    test "can create schema, create index, and reopen it", %{tmp_dir: tmp_dir} do
       # Step 1: Create schema
       schema =
         Schema.new()
@@ -26,25 +15,25 @@ defmodule Muninn.IntegrationTest do
       assert Schema.validate(schema) == :ok
 
       # Step 2: Create index
-      assert {:ok, index1} = Index.create(test_path, schema)
+      assert {:ok, index1} = Index.create(tmp_dir, schema)
       assert is_reference(index1)
 
       # Step 3: Verify index directory structure
-      assert File.exists?(test_path)
-      assert File.dir?(test_path)
+      assert File.exists?(tmp_dir)
+      assert File.dir?(tmp_dir)
 
       # Tantivy creates a meta.json file
-      assert File.exists?(Path.join(test_path, "meta.json"))
+      assert File.exists?(Path.join(tmp_dir, "meta.json"))
 
       # Step 4: Reopen the index
-      assert {:ok, index2} = Index.open(test_path)
+      assert {:ok, index2} = Index.open(tmp_dir)
       assert is_reference(index2)
 
       # Ensure they are different references (not cached)
       assert index1 != index2
     end
 
-    test "multiple indexes in different directories work independently", %{test_path: _test_path} do
+    test "multiple indexes in different directories work independently", %{tmp_dir: tmp_dir} do
       schema1 =
         Schema.new()
         |> Schema.add_text_field("field1", stored: true)
@@ -54,13 +43,8 @@ defmodule Muninn.IntegrationTest do
         |> Schema.add_text_field("field2", stored: true)
         |> Schema.add_text_field("field3")
 
-      path1 = "/tmp/muninn_multi_1_#{:erlang.unique_integer([:positive])}"
-      path2 = "/tmp/muninn_multi_2_#{:erlang.unique_integer([:positive])}"
-
-      on_exit(fn ->
-        File.rm_rf!(path1)
-        File.rm_rf!(path2)
-      end)
+      path1 = Path.join(tmp_dir, "multi_1")
+      path2 = Path.join(tmp_dir, "multi_2")
 
       # Create two different indexes
       assert {:ok, _index1} = Index.create(path1, schema1)
@@ -77,29 +61,32 @@ defmodule Muninn.IntegrationTest do
   end
 
   describe "error handling" do
-    test "creating index with invalid schema fails early", %{test_path: test_path} do
+    test "creating index with invalid schema fails early", %{tmp_dir: tmp_dir} do
+      index_path = Path.join(tmp_dir, "index")
       empty_schema = Schema.new()
 
-      assert {:error, :no_fields} = Index.create(test_path, empty_schema)
+      assert {:error, :no_fields} = Index.create(index_path, empty_schema)
 
       # Verify no directory was created
-      refute File.exists?(test_path)
+      refute File.exists?(index_path)
     end
 
-    test "creating index with duplicate fields fails early", %{test_path: test_path} do
+    test "creating index with duplicate fields fails early", %{tmp_dir: tmp_dir} do
+      index_path = Path.join(tmp_dir, "index")
+
       bad_schema =
         Schema.new()
         |> Schema.add_text_field("duplicate")
         |> Schema.add_text_field("duplicate")
 
-      assert {:error, :duplicate_field_names} = Index.create(test_path, bad_schema)
+      assert {:error, :duplicate_field_names} = Index.create(index_path, bad_schema)
 
       # Verify no directory was created
-      refute File.exists?(test_path)
+      refute File.exists?(index_path)
     end
 
-    test "opening non-existent index returns error" do
-      fake_path = "/tmp/muninn_nonexist_#{:erlang.unique_integer([:positive])}"
+    test "opening non-existent index returns error", %{tmp_dir: tmp_dir} do
+      fake_path = Path.join(tmp_dir, "nonexistent")
 
       assert {:error, reason} = Index.open(fake_path)
       assert is_binary(reason)
@@ -120,61 +107,61 @@ defmodule Muninn.IntegrationTest do
   end
 
   describe "schema variations" do
-    test "schema with only stored fields", %{test_path: test_path} do
+    test "schema with only stored fields", %{tmp_dir: tmp_dir} do
       schema =
         Schema.new()
         |> Schema.add_text_field("metadata", stored: true, indexed: false)
 
-      assert {:ok, _index} = Index.create(test_path, schema)
-      assert {:ok, _index} = Index.open(test_path)
+      assert {:ok, _index} = Index.create(tmp_dir, schema)
+      assert {:ok, _index} = Index.open(tmp_dir)
     end
 
-    test "schema with only indexed (not stored) fields", %{test_path: test_path} do
+    test "schema with only indexed (not stored) fields", %{tmp_dir: tmp_dir} do
       schema =
         Schema.new()
         |> Schema.add_text_field("searchable", stored: false, indexed: true)
 
-      assert {:ok, _index} = Index.create(test_path, schema)
-      assert {:ok, _index} = Index.open(test_path)
+      assert {:ok, _index} = Index.create(tmp_dir, schema)
+      assert {:ok, _index} = Index.open(tmp_dir)
     end
 
-    test "schema with mix of stored and indexed fields", %{test_path: test_path} do
+    test "schema with mix of stored and indexed fields", %{tmp_dir: tmp_dir} do
       schema =
         Schema.new()
         |> Schema.add_text_field("title", stored: true, indexed: true)
         |> Schema.add_text_field("content", stored: false, indexed: true)
         |> Schema.add_text_field("metadata", stored: true, indexed: false)
 
-      assert {:ok, _index} = Index.create(test_path, schema)
-      assert {:ok, _index} = Index.open(test_path)
+      assert {:ok, _index} = Index.create(tmp_dir, schema)
+      assert {:ok, _index} = Index.open(tmp_dir)
     end
 
-    test "schema with many fields", %{test_path: test_path} do
+    test "schema with many fields", %{tmp_dir: tmp_dir} do
       schema =
         Enum.reduce(1..20, Schema.new(), fn i, acc ->
           Schema.add_text_field(acc, "field_#{i}", stored: rem(i, 2) == 0)
         end)
 
       assert length(schema.fields) == 20
-      assert {:ok, _index} = Index.create(test_path, schema)
-      assert {:ok, _index} = Index.open(test_path)
+      assert {:ok, _index} = Index.create(tmp_dir, schema)
+      assert {:ok, _index} = Index.open(tmp_dir)
     end
   end
 
   describe "concurrent operations" do
-    test "can open same index from multiple processes", %{test_path: test_path} do
+    test "can open same index from multiple processes", %{tmp_dir: tmp_dir} do
       schema =
         Schema.new()
         |> Schema.add_text_field("title", stored: true)
 
       # Create the index first
-      assert {:ok, _} = Index.create(test_path, schema)
+      assert {:ok, _} = Index.create(tmp_dir, schema)
 
       # Open it from multiple processes concurrently
       tasks =
         for _ <- 1..5 do
           Task.async(fn ->
-            Index.open(test_path)
+            Index.open(tmp_dir)
           end)
         end
 
@@ -186,19 +173,15 @@ defmodule Muninn.IntegrationTest do
              end)
     end
 
-    test "can create multiple indexes concurrently", %{test_path: _test_path} do
+    test "can create multiple indexes concurrently", %{tmp_dir: tmp_dir} do
       schema =
         Schema.new()
         |> Schema.add_text_field("field", stored: true)
 
       paths =
         for i <- 1..5 do
-          "/tmp/muninn_concurrent_#{i}_#{:erlang.unique_integer([:positive])}"
+          Path.join(tmp_dir, "concurrent_#{i}")
         end
-
-      on_exit(fn ->
-        Enum.each(paths, &File.rm_rf!/1)
-      end)
 
       tasks =
         for path <- paths do
@@ -220,34 +203,30 @@ defmodule Muninn.IntegrationTest do
   end
 
   describe "edge cases" do
-    test "field names with special characters", %{test_path: test_path} do
+    test "field names with special characters", %{tmp_dir: tmp_dir} do
       schema =
         Schema.new()
         |> Schema.add_text_field("field_with_underscores", stored: true)
         |> Schema.add_text_field("field-with-dashes", stored: true)
         |> Schema.add_text_field("field123", stored: true)
 
-      assert {:ok, _index} = Index.create(test_path, schema)
-      assert {:ok, _index} = Index.open(test_path)
+      assert {:ok, _index} = Index.create(tmp_dir, schema)
+      assert {:ok, _index} = Index.open(tmp_dir)
     end
 
-    test "long field names", %{test_path: test_path} do
+    test "long field names", %{tmp_dir: tmp_dir} do
       long_name = String.duplicate("a", 100)
 
       schema =
         Schema.new()
         |> Schema.add_text_field(long_name, stored: true)
 
-      assert {:ok, _index} = Index.create(test_path, schema)
-      assert {:ok, _index} = Index.open(test_path)
+      assert {:ok, _index} = Index.create(tmp_dir, schema)
+      assert {:ok, _index} = Index.open(tmp_dir)
     end
 
-    test "path with nested directories", %{test_path: _test_path} do
-      nested_path = "/tmp/muninn_#{:erlang.unique_integer([:positive])}/nested/deep/index"
-
-      on_exit(fn ->
-        File.rm_rf!(Path.dirname(Path.dirname(Path.dirname(nested_path))))
-      end)
+    test "path with nested directories", %{tmp_dir: tmp_dir} do
+      nested_path = Path.join(tmp_dir, "nested/deep/index")
 
       schema =
         Schema.new()

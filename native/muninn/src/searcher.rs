@@ -1,13 +1,14 @@
-use rustler::{Env, ResourceArc};
+use rustler::ResourceArc;
 use std::collections::HashMap;
 use std::ops::Bound;
 use std::panic::RefUnwindSafe;
 use tantivy::collector::{Count, TopDocs};
 use tantivy::query::{
-    FuzzyTermQuery, MoreLikeThisQuery, Query, QueryParser, RangeQuery, RegexQuery, TermQuery,
+    BooleanQuery, FuzzyTermQuery, MoreLikeThisQuery, Query, QueryParser, RangeQuery,
+    RegexPhraseQuery, RegexQuery, TermQuery,
 };
 use tantivy::schema::{FieldType, OwnedValue};
-use tantivy::snippet::SnippetGenerator;
+use tantivy::snippet::{Snippet, SnippetGenerator};
 use tantivy::{Order, Searcher, TantivyDocument, Term};
 
 use crate::reader::ReaderResource;
@@ -20,6 +21,18 @@ pub struct SearcherResource {
 unsafe impl Send for SearcherResource {}
 unsafe impl Sync for SearcherResource {}
 impl RefUnwindSafe for SearcherResource {}
+
+#[rustler::resource_impl]
+impl rustler::Resource for SearcherResource {}
+
+/// Snippet output format requested from Elixir (`:html` or `:ranges`).
+#[derive(Clone, Copy, rustler::NifUnitEnum)]
+pub enum SnippetFormat {
+    /// HTML string with `<b>` around matches.
+    Html,
+    /// `%{"fragment", "fragment_range", "highlighted"}` with byte offsets.
+    Ranges,
+}
 
 /// Query definition passed from Elixir
 #[derive(Debug, rustler::NifStruct)]
@@ -179,6 +192,7 @@ pub fn searcher_search_with_snippets<'a>(
     default_fields: Vec<String>,
     snippet_fields: Vec<String>,
     max_snippet_chars: usize,
+    format: SnippetFormat,
     limit: usize,
 ) -> Result<rustler::Term<'a>, String> {
     let searcher = &searcher_res.searcher;
@@ -239,8 +253,14 @@ pub fn searcher_search_with_snippets<'a>(
             .doc(doc_address)
             .map_err(|e| format!("Failed to retrieve document: {}", e))?;
 
-        let hit_map =
-            document_to_hit_map_with_snippets(env, &schema, &doc, score, &snippet_generators);
+        let hit_map = document_to_hit_map_with_snippets(
+            env,
+            &schema,
+            &doc,
+            score,
+            &snippet_generators,
+            format,
+        );
         hits.push(hit_map);
     }
 
@@ -543,7 +563,8 @@ pub fn searcher_search_fuzzy_with_snippets<'a>(
     snippet_fields: Vec<String>,
     distance: u8,
     transposition_cost_one: bool,
-    _max_snippet_chars: usize,
+    max_snippet_chars: usize,
+    format: SnippetFormat,
     limit: usize,
 ) -> Result<rustler::Term<'a>, String> {
     let searcher = &searcher_res.searcher;
@@ -580,6 +601,11 @@ pub fn searcher_search_fuzzy_with_snippets<'a>(
     let total_hits = top_docs.len();
     let mut hits = Vec::new();
 
+    // FuzzyTermQuery reports no query terms, so a SnippetGenerator built from it never
+    // highlights anything. Highlight the concrete index terms the automaton matched instead.
+    let highlight_query =
+        BooleanQuery::new_multiterms_query(expand_fuzzy_terms(searcher, &fuzzy_query, field)?);
+
     // Create snippet generators for requested fields
     let mut snippet_generators: HashMap<String, SnippetGenerator> = HashMap::new();
     for snippet_field_name in &snippet_fields {
@@ -587,8 +613,10 @@ pub fn searcher_search_fuzzy_with_snippets<'a>(
             .get_field(snippet_field_name)
             .map_err(|_| format!("Snippet field '{}' not found in schema", snippet_field_name))?;
 
-        let generator = SnippetGenerator::create(searcher, &fuzzy_query, snippet_field)
+        let mut generator = SnippetGenerator::create(searcher, &highlight_query, snippet_field)
             .map_err(|e| format!("Failed to create snippet generator: {}", e))?;
+
+        generator.set_max_num_chars(max_snippet_chars);
 
         snippet_generators.insert(snippet_field_name.clone(), generator);
     }
@@ -599,8 +627,14 @@ pub fn searcher_search_fuzzy_with_snippets<'a>(
             .doc(doc_address)
             .map_err(|e| format!("Failed to retrieve document: {}", e))?;
 
-        let hit_map =
-            document_to_hit_map_with_snippets(env, &schema, &doc, score, &snippet_generators);
+        let hit_map = document_to_hit_map_with_snippets(
+            env,
+            &schema,
+            &doc,
+            score,
+            &snippet_generators,
+            format,
+        );
         hits.push(hit_map);
     }
 
@@ -616,6 +650,40 @@ pub fn searcher_search_fuzzy_with_snippets<'a>(
         .unwrap();
 
     Ok(result_map)
+}
+
+/// Returns every term in `field` (across all segments) accepted by the fuzzy query's automaton.
+fn expand_fuzzy_terms(
+    searcher: &Searcher,
+    query: &FuzzyTermQuery,
+    field: tantivy::schema::Field,
+) -> Result<Vec<Term>, String> {
+    let mut texts = std::collections::BTreeSet::new();
+
+    for segment_reader in searcher.segment_readers() {
+        let inverted_index = segment_reader
+            .inverted_index(field)
+            .map_err(|e| format!("Failed to read inverted index: {}", e))?;
+        let automaton = query
+            .automaton()
+            .map_err(|e| format!("Failed to build fuzzy automaton: {}", e))?;
+        let mut stream = inverted_index
+            .terms()
+            .search(automaton)
+            .into_stream()
+            .map_err(|e| format!("Failed to stream terms: {}", e))?;
+
+        while stream.advance() {
+            if let Ok(text) = std::str::from_utf8(stream.key()) {
+                texts.insert(text.to_string());
+            }
+        }
+    }
+
+    Ok(texts
+        .iter()
+        .map(|text| Term::from_field_text(field, text))
+        .collect())
 }
 
 /// Helper function to execute a query and return results
@@ -724,6 +792,7 @@ fn document_to_hit_map_with_snippets<'a>(
     doc: &TantivyDocument,
     score: f32,
     snippet_generators: &HashMap<String, SnippetGenerator>,
+    format: SnippetFormat,
 ) -> rustler::Term<'a> {
     use rustler::types::map;
     use rustler::Encoder;
@@ -773,9 +842,24 @@ fn document_to_hit_map_with_snippets<'a>(
     let mut snippets_map: HashMap<String, rustler::Term> = HashMap::new();
 
     for (field_name, generator) in snippet_generators {
-        let snippet = generator.snippet_from_doc(doc);
-        let snippet_html = snippet.to_html();
-        snippets_map.insert(field_name.clone(), snippet_html.encode(env));
+        let snippet_term = match format {
+            SnippetFormat::Html => generator.snippet_from_doc(doc).to_html().encode(env),
+            SnippetFormat::Ranges => {
+                // Offsets must index into the value returned in "doc", which is the field's
+                // first value; `snippet_from_doc` would join and trim all values instead.
+                let text = schema
+                    .get_field(field_name)
+                    .ok()
+                    .and_then(|field| doc.get_first(field))
+                    .and_then(|value| match OwnedValue::from(value) {
+                        OwnedValue::Str(s) => Some(s),
+                        _ => None,
+                    })
+                    .unwrap_or_default();
+                snippet_ranges_term(env, &generator.snippet(&text))
+            }
+        };
+        snippets_map.insert(field_name.clone(), snippet_term);
     }
 
     let snippets_elixir_map = snippets_map.encode(env);
@@ -789,6 +873,36 @@ fn document_to_hit_map_with_snippets<'a>(
         .ok()
         .unwrap()
         .map_put("snippets".encode(env), snippets_elixir_map)
+        .ok()
+        .unwrap()
+}
+
+/// Encodes a snippet as `%{"fragment", "fragment_range", "highlighted"}`.
+///
+/// `fragment_range` is the byte range of the fragment in the field value; each `highlighted`
+/// range is a byte range relative to the fragment.
+fn snippet_ranges_term<'a>(env: rustler::Env<'a>, snippet: &Snippet) -> rustler::Term<'a> {
+    use rustler::types::map;
+    use rustler::Encoder;
+
+    let range = snippet.fragment_range();
+    let highlighted: Vec<(usize, usize)> = snippet
+        .highlighted()
+        .iter()
+        .map(|r| (r.start, r.end))
+        .collect();
+
+    map::map_new(env)
+        .map_put("fragment".encode(env), snippet.fragment().encode(env))
+        .ok()
+        .unwrap()
+        .map_put(
+            "fragment_range".encode(env),
+            (range.start, range.end).encode(env),
+        )
+        .ok()
+        .unwrap()
+        .map_put("highlighted".encode(env), highlighted.encode(env))
         .ok()
         .unwrap()
 }
@@ -853,6 +967,56 @@ pub fn searcher_search_regex<'a>(
         .map_err(|e| format!("Invalid regex pattern '{}': {}", pattern, e))?;
 
     execute_query(env, searcher, &schema, &regex_query, limit)
+}
+
+/// Performs a phrase query where every phrase position is a regex over indexed terms.
+///
+/// `patterns[i]` must match the term at position `i` of the phrase (with `slop` allowing gaps).
+/// Tantivy asserts at least two patterns, so that is checked here before construction.
+pub fn searcher_search_regex_phrase<'a>(
+    env: rustler::Env<'a>,
+    searcher_res: ResourceArc<SearcherResource>,
+    field_name: String,
+    patterns: Vec<String>,
+    slop: u32,
+    max_expansions: u32,
+    limit: usize,
+) -> Result<rustler::Term<'a>, String> {
+    if patterns.len() < 2 {
+        return Err("Regex phrase query requires at least two patterns".to_string());
+    }
+
+    let searcher = &searcher_res.searcher;
+    let schema = searcher.index().schema();
+
+    let field = schema
+        .get_field(&field_name)
+        .map_err(|_| format!("Field '{}' not found in schema", field_name))?;
+
+    let has_positions = match schema.get_field_entry(field).field_type() {
+        FieldType::Str(options) => options
+            .get_indexing_options()
+            .is_some_and(|indexing| indexing.index_option().has_positions()),
+        _ => {
+            return Err(format!(
+                "Field '{}' is not a text field. Regex phrase search only works on text fields.",
+                field_name
+            ))
+        }
+    };
+
+    if !has_positions {
+        return Err(format!(
+            "Field '{}' is not indexed with positions. Regex phrase search requires an indexed text field.",
+            field_name
+        ));
+    }
+
+    let terms: Vec<(usize, String)> = patterns.into_iter().enumerate().collect();
+    let mut query = RegexPhraseQuery::new_with_offset_and_slop(field, terms, slop);
+    query.set_max_expansions(max_expansions);
+
+    execute_query(env, searcher, &schema, &query, limit)
 }
 
 /// Performs a MoreLikeThis query to find similar documents
@@ -991,7 +1155,8 @@ pub fn searcher_search_query_sorted<'a>(
                 .unwrap();
             Ok(result)
         }
-        FieldType::I64(_) => {
+        // Tie-breaker fields are i64 fast fields whose values Tantivy assigns.
+        FieldType::I64(_) | FieldType::TieBreaker => {
             let collector =
                 TopDocs::with_limit(limit).order_by_fast_field::<i64>(&sort_field, order);
             let top_docs = searcher
@@ -1068,7 +1233,7 @@ pub fn searcher_search_query_sorted<'a>(
             Ok(result)
         }
         _ => Err(format!(
-            "Sort field '{}' must be a numeric type (u64, i64, f64)",
+            "Sort field '{}' must be a numeric or tie-breaker field (u64, i64, f64, tie_breaker)",
             sort_field
         )),
     }
@@ -1115,9 +1280,4 @@ fn build_doc_fields<'a>(
             }
         }
     }
-}
-
-pub fn load(env: Env) -> bool {
-    rustler::resource!(SearcherResource, env);
-    true
 }

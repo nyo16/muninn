@@ -29,3 +29,6 @@ muninn-*.tar
 
 # macOS
 .DS_Store
+
+# Dialyzer PLTs (see :dialyzer plt_local_path in mix.exs).
+/priv/plts/

@@ -1,5 +1,5 @@
 // Suppress warnings from rustler macro internals
-#![allow(unused_must_use, non_local_definitions)]
+#![allow(unused_must_use)]
 
 mod atoms {
     rustler::atoms! {
@@ -37,8 +37,9 @@ fn schema_num_fields(schema: rustler::ResourceArc<schema::SchemaResource>) -> us
 fn index_create(
     path: String,
     schema_def: schema::SchemaDef,
+    sort_by: Option<(String, String)>,
 ) -> Result<rustler::ResourceArc<index::IndexResource>, String> {
-    index::create_index(path, schema_def)
+    index::create_index(path, schema_def, sort_by)
 }
 
 #[rustler::nif]
@@ -116,6 +117,7 @@ fn searcher_search_with_snippets<'a>(
     default_fields: Vec<String>,
     snippet_fields: Vec<String>,
     max_snippet_chars: usize,
+    format: searcher::SnippetFormat,
     limit: usize,
 ) -> Result<rustler::Term<'a>, String> {
     searcher::searcher_search_with_snippets(
@@ -125,6 +127,7 @@ fn searcher_search_with_snippets<'a>(
         default_fields,
         snippet_fields,
         max_snippet_chars,
+        format,
         limit,
     )
 }
@@ -261,6 +264,7 @@ fn searcher_search_fuzzy_with_snippets<'a>(
     distance: u8,
     transposition_cost_one: bool,
     max_snippet_chars: usize,
+    format: searcher::SnippetFormat,
     limit: usize,
 ) -> Result<rustler::Term<'a>, String> {
     searcher::searcher_search_fuzzy_with_snippets(
@@ -272,6 +276,7 @@ fn searcher_search_fuzzy_with_snippets<'a>(
         distance,
         transposition_cost_one,
         max_snippet_chars,
+        format,
         limit,
     )
 }
@@ -294,6 +299,27 @@ fn searcher_search_regex<'a>(
     limit: usize,
 ) -> Result<rustler::Term<'a>, String> {
     searcher::searcher_search_regex(env, searcher, field_name, pattern, limit)
+}
+
+#[rustler::nif]
+fn searcher_search_regex_phrase<'a>(
+    env: rustler::Env<'a>,
+    searcher: rustler::ResourceArc<searcher::SearcherResource>,
+    field_name: String,
+    patterns: Vec<String>,
+    slop: u32,
+    max_expansions: u32,
+    limit: usize,
+) -> Result<rustler::Term<'a>, String> {
+    searcher::searcher_search_regex_phrase(
+        env,
+        searcher,
+        field_name,
+        patterns,
+        slop,
+        max_expansions,
+        limit,
+    )
 }
 
 #[rustler::nif]
@@ -352,17 +378,15 @@ fn searcher_aggregate(
     query_string: String,
     default_fields: Vec<String>,
     aggs_json: String,
+    validate_fields: bool,
 ) -> Result<String, String> {
-    aggregation::searcher_aggregate(searcher, query_string, default_fields, aggs_json)
+    aggregation::searcher_aggregate(
+        searcher,
+        query_string,
+        default_fields,
+        aggs_json,
+        validate_fields,
+    )
 }
 
-rustler::init!("Elixir.Muninn.Native", load = on_load);
-
-fn on_load(env: rustler::Env, _info: rustler::Term) -> bool {
-    schema::load(env);
-    index::load(env);
-    writer::load(env);
-    reader::load(env);
-    searcher::load(env);
-    true
-}
+rustler::init!("Elixir.Muninn.Native");

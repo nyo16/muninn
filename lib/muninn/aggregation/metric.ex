@@ -10,9 +10,32 @@ defmodule Muninn.Aggregation.Metric do
   @spec avg(String.t()) :: map()
   def avg(field), do: %{"avg" => %{"field" => field}}
 
-  @doc "Computes the sum of a numeric field."
-  @spec sum(String.t()) :: map()
-  def sum(field), do: %{"sum" => %{"field" => field}}
+  @doc """
+  Computes the sum of a numeric field.
+
+  ## Options
+
+    * `:missing` - Value (float) used for documents without a value in `field`
+    * `:none_if_no_match` - When `true`, the result is `%{"value" => nil}` if no
+      document contributed a value; otherwise (the default) it is `0.0`
+
+  ## Examples
+
+      Metric.sum("price")
+      Metric.sum("price", missing: 0.0, none_if_no_match: true)
+
+  """
+  @spec sum(String.t(), keyword()) :: map()
+  def sum(field, opts \\ []) do
+    inner =
+      Enum.reduce(opts, %{"field" => field}, fn
+        {:missing, v}, acc -> Map.put(acc, "missing", v)
+        {:none_if_no_match, v}, acc -> Map.put(acc, "none_if_no_match", v)
+        _, acc -> acc
+      end)
+
+    %{"sum" => inner}
+  end
 
   @doc "Computes the minimum value of a numeric field."
   @spec min(String.t()) :: map()

@@ -1,41 +1,31 @@
 defmodule Muninn.FieldTypesTest do
-  use ExUnit.Case, async: true
+  use Muninn.IndexCase, async: true
 
   alias Muninn.{Index, Schema}
 
-  setup do
-    test_path = "/tmp/muninn_field_types_#{:erlang.unique_integer([:positive])}"
-
-    on_exit(fn ->
-      Muninn.TestHelpers.safe_rm_rf(test_path)
-    end)
-
-    {:ok, test_path: test_path}
-  end
-
   describe "text fields" do
-    test "creates index with text fields", %{test_path: test_path} do
+    test "creates index with text fields", %{tmp_dir: tmp_dir} do
       schema =
         Schema.new()
         |> Schema.add_text_field("title", stored: true, indexed: true)
         |> Schema.add_text_field("body", stored: true, indexed: true)
         |> Schema.add_text_field("metadata", stored: true, indexed: false)
 
-      assert {:ok, _index} = Index.create(test_path, schema)
-      assert {:ok, _index} = Index.open(test_path)
+      assert {:ok, _index} = Index.create(tmp_dir, schema)
+      assert {:ok, _index} = Index.open(tmp_dir)
     end
   end
 
   describe "numeric fields - u64" do
-    test "creates index with u64 fields", %{test_path: test_path} do
+    test "creates index with u64 fields", %{tmp_dir: tmp_dir} do
       schema =
         Schema.new()
         |> Schema.add_text_field("title", stored: true)
         |> Schema.add_u64_field("count", stored: true, indexed: true)
         |> Schema.add_u64_field("views", stored: false, indexed: true)
 
-      assert {:ok, _index} = Index.create(test_path, schema)
-      assert {:ok, _index} = Index.open(test_path)
+      assert {:ok, _index} = Index.create(tmp_dir, schema)
+      assert {:ok, _index} = Index.open(tmp_dir)
     end
 
     test "u64 field has correct type" do
@@ -48,15 +38,15 @@ defmodule Muninn.FieldTypesTest do
   end
 
   describe "numeric fields - i64" do
-    test "creates index with i64 fields", %{test_path: test_path} do
+    test "creates index with i64 fields", %{tmp_dir: tmp_dir} do
       schema =
         Schema.new()
         |> Schema.add_text_field("title", stored: true)
         |> Schema.add_i64_field("temperature", stored: true, indexed: true)
         |> Schema.add_i64_field("offset", stored: true, indexed: false)
 
-      assert {:ok, _index} = Index.create(test_path, schema)
-      assert {:ok, _index} = Index.open(test_path)
+      assert {:ok, _index} = Index.create(tmp_dir, schema)
+      assert {:ok, _index} = Index.open(tmp_dir)
     end
 
     test "i64 field has correct type" do
@@ -69,15 +59,15 @@ defmodule Muninn.FieldTypesTest do
   end
 
   describe "numeric fields - f64" do
-    test "creates index with f64 fields", %{test_path: test_path} do
+    test "creates index with f64 fields", %{tmp_dir: tmp_dir} do
       schema =
         Schema.new()
         |> Schema.add_text_field("product", stored: true)
         |> Schema.add_f64_field("price", stored: true, indexed: true)
         |> Schema.add_f64_field("rating", stored: true, indexed: true)
 
-      assert {:ok, _index} = Index.create(test_path, schema)
-      assert {:ok, _index} = Index.open(test_path)
+      assert {:ok, _index} = Index.create(tmp_dir, schema)
+      assert {:ok, _index} = Index.open(tmp_dir)
     end
 
     test "f64 field has correct type" do
@@ -90,15 +80,15 @@ defmodule Muninn.FieldTypesTest do
   end
 
   describe "boolean fields" do
-    test "creates index with bool fields", %{test_path: test_path} do
+    test "creates index with bool fields", %{tmp_dir: tmp_dir} do
       schema =
         Schema.new()
         |> Schema.add_text_field("title", stored: true)
         |> Schema.add_bool_field("published", stored: true, indexed: true)
         |> Schema.add_bool_field("featured", stored: false, indexed: true)
 
-      assert {:ok, _index} = Index.create(test_path, schema)
-      assert {:ok, _index} = Index.open(test_path)
+      assert {:ok, _index} = Index.create(tmp_dir, schema)
+      assert {:ok, _index} = Index.open(tmp_dir)
     end
 
     test "bool field has correct type" do
@@ -111,7 +101,7 @@ defmodule Muninn.FieldTypesTest do
   end
 
   describe "mixed field types" do
-    test "creates index with all supported field types", %{test_path: test_path} do
+    test "creates index with all supported field types", %{tmp_dir: tmp_dir} do
       schema =
         Schema.new()
         |> Schema.add_text_field("title", stored: true, indexed: true)
@@ -122,11 +112,11 @@ defmodule Muninn.FieldTypesTest do
         |> Schema.add_bool_field("published", stored: true, indexed: true)
 
       assert length(schema.fields) == 6
-      assert {:ok, _index} = Index.create(test_path, schema)
-      assert {:ok, _index} = Index.open(test_path)
+      assert {:ok, _index} = Index.create(tmp_dir, schema)
+      assert {:ok, _index} = Index.open(tmp_dir)
     end
 
-    test "e-commerce product schema", %{test_path: test_path} do
+    test "e-commerce product schema", %{tmp_dir: tmp_dir} do
       schema =
         Schema.new()
         |> Schema.add_text_field("name", stored: true, indexed: true)
@@ -139,11 +129,11 @@ defmodule Muninn.FieldTypesTest do
         |> Schema.add_f64_field("rating", stored: true, indexed: true)
         |> Schema.add_u64_field("review_count", stored: true, indexed: false)
 
-      assert {:ok, _index} = Index.create(test_path, schema)
-      assert {:ok, _index} = Index.open(test_path)
+      assert {:ok, _index} = Index.create(tmp_dir, schema)
+      assert {:ok, _index} = Index.open(tmp_dir)
     end
 
-    test "blog post schema", %{test_path: test_path} do
+    test "blog post schema", %{tmp_dir: tmp_dir} do
       schema =
         Schema.new()
         |> Schema.add_text_field("title", stored: true, indexed: true)
@@ -155,11 +145,11 @@ defmodule Muninn.FieldTypesTest do
         |> Schema.add_bool_field("published", stored: true, indexed: true)
         |> Schema.add_bool_field("featured", stored: true, indexed: true)
 
-      assert {:ok, _index} = Index.create(test_path, schema)
-      assert {:ok, _index} = Index.open(test_path)
+      assert {:ok, _index} = Index.create(tmp_dir, schema)
+      assert {:ok, _index} = Index.open(tmp_dir)
     end
 
-    test "analytics event schema", %{test_path: test_path} do
+    test "analytics event schema", %{tmp_dir: tmp_dir} do
       schema =
         Schema.new()
         |> Schema.add_text_field("event_name", stored: true, indexed: true)
@@ -170,8 +160,8 @@ defmodule Muninn.FieldTypesTest do
         |> Schema.add_i64_field("value", stored: true, indexed: true)
         |> Schema.add_bool_field("conversion", stored: true, indexed: true)
 
-      assert {:ok, _index} = Index.create(test_path, schema)
-      assert {:ok, _index} = Index.open(test_path)
+      assert {:ok, _index} = Index.create(tmp_dir, schema)
+      assert {:ok, _index} = Index.open(tmp_dir)
     end
   end
 
@@ -196,7 +186,7 @@ defmodule Muninn.FieldTypesTest do
       assert "bool" in types
     end
 
-    test "numeric fields with different options", %{test_path: test_path} do
+    test "numeric fields with different options", %{tmp_dir: tmp_dir} do
       schema =
         Schema.new()
         |> Schema.add_u64_field("stored_only", stored: true, indexed: false)
@@ -204,12 +194,12 @@ defmodule Muninn.FieldTypesTest do
         |> Schema.add_u64_field("both", stored: true, indexed: true)
         |> Schema.add_u64_field("neither", stored: false, indexed: false)
 
-      assert {:ok, _index} = Index.create(test_path, schema)
+      assert {:ok, _index} = Index.create(tmp_dir, schema)
     end
   end
 
   describe "large schemas with many field types" do
-    test "handles schema with 50+ fields of mixed types", %{test_path: test_path} do
+    test "handles schema with 50+ fields of mixed types", %{tmp_dir: tmp_dir} do
       schema =
         Enum.reduce(1..20, Schema.new(), fn i, acc ->
           acc
@@ -219,8 +209,8 @@ defmodule Muninn.FieldTypesTest do
         end)
 
       assert length(schema.fields) == 60
-      assert {:ok, _index} = Index.create(test_path, schema)
-      assert {:ok, _index} = Index.open(test_path)
+      assert {:ok, _index} = Index.create(tmp_dir, schema)
+      assert {:ok, _index} = Index.open(tmp_dir)
     end
   end
 end

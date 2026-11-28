@@ -1,67 +1,239 @@
 name: CI
 
 on:
-  pull_request:
   push:
-    branches:
-      - master
+    branches: [master]
+  pull_request:
+    branches: [master]
+
+# Least privilege: every job here only reads the repo. Without this block the
+# workflow inherits the repository default, which may be read-write.
+permissions:
+  contents: read
+
+# Pushing twice to a branch cancels the superseded run. master is keyed on
+# run_id so every commit that lands gets its own verdict.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref == 'refs/heads/master' && github.run_id || github.ref }}
+  cancel-in-progress: true
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+  MIX_ENV: test
+  # Build the NIF from source instead of downloading a precompiled artifact:
+  # CI must test the Rust in this commit, and an unreleased version has no
+  # artifacts or checksums yet.
+  MUNINN_BUILD: "true"
+  RUST_TOOLCHAIN: "1.92.0"
+  # The lint/analysis toolchain. Must match one `test` matrix leg so that leg
+  # reuses the cache `setup` writes.
+  ELIXIR_VERSION: "1.19.3"
+  OTP_VERSION: "28.1.1"
 
 jobs:
-  mix_test:
-    runs-on: ubuntu-latest
-    env:
-      MIX_ENV: test
-      MUNINN_BUILD: "true"
-
-    name: Elixir ${{ matrix.pair.elixir }} / OTP ${{ matrix.pair.otp }}
-
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - pair:
-              elixir: 1.18.4
-              otp: "27.3"
-          - pair:
-              elixir: 1.19.3
-              otp: "28.1.1"
-            lint: lint
-          - pair:
-              elixir: 1.20.1
-              otp: "29.0.2"
-
+  setup:
+    name: Setup
+    runs-on: ubuntu-22.04
+    outputs:
+      cache-key: ${{ steps.key.outputs.value }}
+      plt-key: ${{ steps.key.outputs.plt }}
     steps:
       - uses: actions/checkout@v6
 
       - uses: erlef/setup-beam@v1
         with:
-          otp-version: ${{ matrix.pair.otp }}
-          elixir-version: ${{ matrix.pair.elixir }}
+          otp-version: ${{ env.OTP_VERSION }}
+          elixir-version: ${{ env.ELIXIR_VERSION }}
 
-      - name: Install minimal stable Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: 1.92.0
-          components: rustfmt, clippy
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
 
-      - name: Install Dependencies
-        run: mix deps.get
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native/muninn
+          key: ${{ env.OTP_VERSION }}
 
-      - run: mix format --check-formatted
-        if: ${{ matrix.lint }}
+      - name: Compute cache keys
+        id: key
+        env:
+          NATIVE_HASH: ${{ hashFiles('mix.lock', 'native/muninn/src/**', 'native/muninn/Cargo.*', 'native/muninn/.cargo/**') }}
+          LIB_HASH: ${{ hashFiles('mix.exs', 'lib/**', 'test/support/**') }}
+          LOCK_HASH: ${{ hashFiles('mix.lock') }}
+          RUNNER_OS: ${{ runner.os }}
+        run: |
+          # The NIF build is the expensive part and depends only on NATIVE_HASH,
+          # so that is the restore prefix. LIB_HASH rotates the exact key on any
+          # Elixir change: a stale `_build` must never let the warnings gate be
+          # skipped. The `test` job builds the same key from the same inputs.
+          PREFIX="${RUNNER_OS}-mix-${ELIXIR_VERSION}-${OTP_VERSION}-${NATIVE_HASH}-"
+          echo "value=${PREFIX}${LIB_HASH}" >> "$GITHUB_OUTPUT"
+          echo "plt=${RUNNER_OS}-plt-${ELIXIR_VERSION}-${OTP_VERSION}-${LOCK_HASH}" >> "$GITHUB_OUTPUT"
+
+      # priv/native holds the compiled NIF. A restored `_build` considers
+      # Muninn.Native up to date and will not rebuild it, so the .so must come
+      # back with it.
+      - name: Cache deps & build
+        uses: actions/cache@v5
+        with:
+          path: |
+            deps
+            _build/test
+            priv/native
+          key: ${{ steps.key.outputs.value }}
+          restore-keys: ${{ runner.os }}-mix-${{ env.ELIXIR_VERSION }}-${{ env.OTP_VERSION }}-${{ hashFiles('mix.lock', 'native/muninn/src/**', 'native/muninn/Cargo.*', 'native/muninn/.cargo/**') }}-
+
+      - run: mix deps.get
 
       - run: mix deps.unlock --check-unused
-        if: ${{ matrix.lint }}
 
-      - run: mix deps.compile
-
+      # Runs unconditionally. Guarding it on a cache miss would make the only
+      # --warnings-as-errors gate dead for Elixir-only PRs.
       - run: mix compile --warnings-as-errors
-        if: ${{ matrix.lint }}
 
-      - run: mix test
+  format:
+    name: Formatting
+    runs-on: ubuntu-22.04
+    needs: [setup]
+    steps:
+      - uses: actions/checkout@v6
 
-      - name: run rustfmt
-        run: cargo fmt --manifest-path=native/muninn/Cargo.toml --all -- --check
+      - uses: erlef/setup-beam@v1
+        with:
+          otp-version: ${{ env.OTP_VERSION }}
+          elixir-version: ${{ env.ELIXIR_VERSION }}
 
-      - name: run clippy
-        run: cargo clippy --manifest-path=native/muninn/Cargo.toml -- -Dwarnings -A clippy::too_many_arguments -A clippy::needless_lifetimes
+      - uses: actions/cache/restore@v5
+        with:
+          path: |
+            deps
+            _build/test
+            priv/native
+          key: ${{ needs.setup.outputs.cache-key }}
+          fail-on-cache-miss: true
+
+      - run: mix format --check-formatted
+
+  credo:
+    name: Credo
+    runs-on: ubuntu-22.04
+    needs: [setup]
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: erlef/setup-beam@v1
+        with:
+          otp-version: ${{ env.OTP_VERSION }}
+          elixir-version: ${{ env.ELIXIR_VERSION }}
+
+      - uses: actions/cache/restore@v5
+        with:
+          path: |
+            deps
+            _build/test
+            priv/native
+          key: ${{ needs.setup.outputs.cache-key }}
+          fail-on-cache-miss: true
+
+      - run: mix credo --strict
+
+  dialyzer:
+    name: Dialyzer
+    runs-on: ubuntu-22.04
+    needs: [setup]
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: erlef/setup-beam@v1
+        with:
+          otp-version: ${{ env.OTP_VERSION }}
+          elixir-version: ${{ env.ELIXIR_VERSION }}
+
+      - uses: actions/cache/restore@v5
+        with:
+          path: |
+            deps
+            _build/test
+            priv/native
+          key: ${{ needs.setup.outputs.cache-key }}
+          fail-on-cache-miss: true
+
+      - name: Cache PLTs
+        uses: actions/cache@v5
+        with:
+          path: priv/plts
+          key: ${{ needs.setup.outputs.plt-key }}
+          restore-keys: |
+            ${{ runner.os }}-plt-${{ env.ELIXIR_VERSION }}-${{ env.OTP_VERSION }}-
+
+      - run: mix dialyzer
+
+  rust:
+    name: Rust (fmt + clippy)
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native/muninn
+          key: clippy
+
+      - run: cargo fmt --manifest-path=native/muninn/Cargo.toml --all -- --check
+
+      - run: cargo clippy --manifest-path=native/muninn/Cargo.toml -- -Dwarnings -A clippy::too_many_arguments -A clippy::needless_lifetimes
+
+  test:
+    name: Tests (Elixir ${{ matrix.elixir }} / OTP ${{ matrix.otp }})
+    runs-on: ubuntu-22.04
+    needs: [setup]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Oldest supported (mix.exs: elixir ~> 1.18).
+          - elixir: "1.18.4"
+            otp: "27.3"
+          # Same as env.ELIXIR_VERSION / OTP_VERSION: reuses the setup cache.
+          - elixir: "1.19.3"
+            otp: "28.1.1"
+          # Newest.
+          - elixir: "1.20.1"
+            otp: "29.0.2"
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: erlef/setup-beam@v1
+        with:
+          otp-version: ${{ matrix.otp }}
+          elixir-version: ${{ matrix.elixir }}
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native/muninn
+          key: ${{ matrix.otp }}
+
+      # Same key formula as `setup`, so the matching leg hits that cache.
+      - name: Cache deps & build
+        uses: actions/cache@v5
+        with:
+          path: |
+            deps
+            _build/test
+            priv/native
+          key: ${{ runner.os }}-mix-${{ matrix.elixir }}-${{ matrix.otp }}-${{ hashFiles('mix.lock', 'native/muninn/src/**', 'native/muninn/Cargo.*', 'native/muninn/.cargo/**') }}-${{ hashFiles('mix.exs', 'lib/**', 'test/support/**') }}
+          restore-keys: ${{ runner.os }}-mix-${{ matrix.elixir }}-${{ matrix.otp }}-${{ hashFiles('mix.lock', 'native/muninn/src/**', 'native/muninn/Cargo.*', 'native/muninn/.cargo/**') }}-
+
+      - run: mix deps.get
+
+      # Enforces the coverage threshold in mix.exs (test_coverage).
+      - run: mix test --cover

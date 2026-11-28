@@ -1,5 +1,5 @@
 defmodule Muninn.NativeTest do
-  use ExUnit.Case, async: true
+  use Muninn.IndexCase, async: true
 
   alias Muninn.Native
 
@@ -51,36 +51,32 @@ defmodule Muninn.NativeTest do
     end
   end
 
-  describe "index_create/2" do
-    test "creates index with schema" do
-      path = "/tmp/muninn_native_test_#{:erlang.unique_integer([:positive])}"
-
-      on_exit(fn -> File.rm_rf!(path) end)
+  describe "index_create/3" do
+    test "creates index with schema", %{tmp_dir: tmp_dir} do
+      path = tmp_dir
 
       fields = [{"title", "text", true, true, false, "default"}]
 
-      assert {:ok, index} = Native.index_create(path, fields)
+      assert {:ok, index} = Native.index_create(path, fields, nil)
       assert is_reference(index)
     end
   end
 
   describe "index_open/1" do
-    test "opens existing index" do
-      path = "/tmp/muninn_native_open_#{:erlang.unique_integer([:positive])}"
-
-      on_exit(fn -> File.rm_rf!(path) end)
+    test "opens existing index", %{tmp_dir: tmp_dir} do
+      path = tmp_dir
 
       # Create first
       fields = [{"field", "text", true, true, false, "default"}]
-      {:ok, _} = Native.index_create(path, fields)
+      {:ok, _} = Native.index_create(path, fields, nil)
 
       # Then open
       assert {:ok, index} = Native.index_open(path)
       assert is_reference(index)
     end
 
-    test "returns error for non-existent index" do
-      path = "/tmp/muninn_nonexist_#{:erlang.unique_integer([:positive])}"
+    test "returns error for non-existent index", %{tmp_dir: tmp_dir} do
+      path = Path.join(tmp_dir, "nonexistent")
 
       assert {:error, reason} = Native.index_open(path)
       assert is_binary(reason)

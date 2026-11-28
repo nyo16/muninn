@@ -1,18 +1,12 @@
 defmodule Muninn.FuzzySearchTest do
-  use ExUnit.Case, async: true
+  use Muninn.IndexCase, async: true
 
-  alias Muninn.{Index, IndexWriter, IndexReader, Searcher, Schema}
-
-  setup do
-    test_path = "/tmp/muninn_fuzzy_#{:erlang.unique_integer([:positive])}"
-    on_exit(fn -> Muninn.TestHelpers.safe_rm_rf(test_path) end)
-    {:ok, test_path: test_path}
-  end
+  alias Muninn.{Index, IndexReader, IndexWriter, Schema, Searcher}
 
   describe "search_fuzzy/4 - basic functionality" do
-    test "exact match with distance=0", %{test_path: test_path} do
+    test "exact match with distance=0", %{tmp_dir: tmp_dir} do
       schema = Schema.new() |> Schema.add_text_field("title", stored: true, indexed: true)
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       IndexWriter.add_document(index, %{"title" => "Elixir"})
       IndexWriter.add_document(index, %{"title" => "Phoenix"})
@@ -28,9 +22,9 @@ defmodule Muninn.FuzzySearchTest do
       assert List.first(results["hits"])["doc"]["title"] == "Elixir"
     end
 
-    test "single character substitution (elixr → elixir)", %{test_path: test_path} do
+    test "single character substitution (elixr → elixir)", %{tmp_dir: tmp_dir} do
       schema = Schema.new() |> Schema.add_text_field("title", stored: true, indexed: true)
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       IndexWriter.add_document(index, %{"title" => "Elixir Programming"})
       IndexWriter.add_document(index, %{"title" => "Phoenix Guide"})
@@ -46,9 +40,9 @@ defmodule Muninn.FuzzySearchTest do
       assert "Elixir Programming" in titles
     end
 
-    test "character transposition (elixer → elixir)", %{test_path: test_path} do
+    test "character transposition (elixer → elixir)", %{tmp_dir: tmp_dir} do
       schema = Schema.new() |> Schema.add_text_field("title", stored: true, indexed: true)
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       IndexWriter.add_document(index, %{"title" => "Elixir Basics"})
       IndexWriter.commit(index)
@@ -69,9 +63,9 @@ defmodule Muninn.FuzzySearchTest do
       assert results["total_hits"] >= 1
     end
 
-    test "distance=1 vs distance=2", %{test_path: test_path} do
+    test "distance=1 vs distance=2", %{tmp_dir: tmp_dir} do
       schema = Schema.new() |> Schema.add_text_field("word", stored: true, indexed: true)
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       IndexWriter.add_document(index, %{"word" => "phoenix"})
       IndexWriter.commit(index)
@@ -91,9 +85,9 @@ defmodule Muninn.FuzzySearchTest do
       assert results3["total_hits"] == 1
     end
 
-    test "limit parameter", %{test_path: test_path} do
+    test "limit parameter", %{tmp_dir: tmp_dir} do
       schema = Schema.new() |> Schema.add_text_field("text", stored: true, indexed: true)
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       for i <- 1..10 do
         IndexWriter.add_document(index, %{"text" => "test#{i}"})
@@ -109,9 +103,9 @@ defmodule Muninn.FuzzySearchTest do
       assert length(results["hits"]) <= 3
     end
 
-    test "no results for non-matching term", %{test_path: test_path} do
+    test "no results for non-matching term", %{tmp_dir: tmp_dir} do
       schema = Schema.new() |> Schema.add_text_field("title", stored: true, indexed: true)
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       IndexWriter.add_document(index, %{"title" => "Elixir"})
       IndexWriter.commit(index)
@@ -124,9 +118,9 @@ defmodule Muninn.FuzzySearchTest do
       assert results["total_hits"] == 0
     end
 
-    test "transposition cost true vs false", %{test_path: test_path} do
+    test "transposition cost true vs false", %{tmp_dir: tmp_dir} do
       schema = Schema.new() |> Schema.add_text_field("word", stored: true, indexed: true)
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       IndexWriter.add_document(index, %{"word" => "abcd"})
       IndexWriter.commit(index)
@@ -162,9 +156,9 @@ defmodule Muninn.FuzzySearchTest do
   end
 
   describe "search_fuzzy_prefix/4" do
-    test "basic fuzzy prefix search", %{test_path: test_path} do
+    test "basic fuzzy prefix search", %{tmp_dir: tmp_dir} do
       schema = Schema.new() |> Schema.add_text_field("name", stored: true, indexed: true)
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       IndexWriter.add_document(index, %{"name" => "Phoenix Framework"})
       IndexWriter.add_document(index, %{"name" => "Photography Tips"})
@@ -183,9 +177,9 @@ defmodule Muninn.FuzzySearchTest do
       assert "Photography Tips" in names
     end
 
-    test "fuzzy prefix with typo", %{test_path: test_path} do
+    test "fuzzy prefix with typo", %{tmp_dir: tmp_dir} do
       schema = Schema.new() |> Schema.add_text_field("name", stored: true, indexed: true)
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       IndexWriter.add_document(index, %{"name" => "Phoenix"})
       IndexWriter.commit(index)
@@ -199,9 +193,9 @@ defmodule Muninn.FuzzySearchTest do
       assert results["total_hits"] >= 1
     end
 
-    test "fuzzy prefix respects limit", %{test_path: test_path} do
+    test "fuzzy prefix respects limit", %{tmp_dir: tmp_dir} do
       schema = Schema.new() |> Schema.add_text_field("name", stored: true, indexed: true)
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       for i <- 1..10 do
         IndexWriter.add_document(index, %{"name" => "test#{i}"})
@@ -219,13 +213,13 @@ defmodule Muninn.FuzzySearchTest do
   end
 
   describe "search_fuzzy_with_snippets/5" do
-    test "fuzzy search with snippets", %{test_path: test_path} do
+    test "fuzzy search with snippets", %{tmp_dir: tmp_dir} do
       schema =
         Schema.new()
         |> Schema.add_text_field("title", stored: true, indexed: true)
         |> Schema.add_text_field("content", stored: true, indexed: true)
 
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       IndexWriter.add_document(index, %{
         "title" => "Elixir Guide",
@@ -252,12 +246,12 @@ defmodule Muninn.FuzzySearchTest do
       assert Map.has_key?(hit["snippets"], "content")
     end
 
-    test "snippets contain HTML bold tags", %{test_path: test_path} do
+    test "snippets contain HTML bold tags", %{tmp_dir: tmp_dir} do
       schema =
         Schema.new()
         |> Schema.add_text_field("content", stored: true, indexed: true)
 
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       IndexWriter.add_document(index, %{
         "content" => "This is a test about Elixir programming language"
@@ -288,9 +282,9 @@ defmodule Muninn.FuzzySearchTest do
   end
 
   describe "error handling" do
-    test "returns error for invalid distance", %{test_path: test_path} do
+    test "returns error for invalid distance", %{tmp_dir: tmp_dir} do
       schema = Schema.new() |> Schema.add_text_field("title", stored: true, indexed: true)
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
       IndexWriter.commit(index)
 
       {:ok, reader} = IndexReader.new(index)
@@ -301,9 +295,9 @@ defmodule Muninn.FuzzySearchTest do
       assert reason == "Distance must be between 0 and 2"
     end
 
-    test "returns error for non-text field", %{test_path: test_path} do
+    test "returns error for non-text field", %{tmp_dir: tmp_dir} do
       schema = Schema.new() |> Schema.add_u64_field("count", stored: true, indexed: true)
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
       IndexWriter.commit(index)
 
       {:ok, reader} = IndexReader.new(index)
@@ -314,9 +308,9 @@ defmodule Muninn.FuzzySearchTest do
       assert String.contains?(reason, "must be a text field")
     end
 
-    test "returns error for missing field", %{test_path: test_path} do
+    test "returns error for missing field", %{tmp_dir: tmp_dir} do
       schema = Schema.new() |> Schema.add_text_field("title", stored: true, indexed: true)
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
       IndexWriter.commit(index)
 
       {:ok, reader} = IndexReader.new(index)
@@ -329,9 +323,9 @@ defmodule Muninn.FuzzySearchTest do
   end
 
   describe "integration scenarios" do
-    test "real-world typos - programming terms", %{test_path: test_path} do
+    test "real-world typos - programming terms", %{tmp_dir: tmp_dir} do
       schema = Schema.new() |> Schema.add_text_field("term", stored: true, indexed: true)
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       # Common programming terms
       terms = ["function", "variable", "programming", "database", "algorithm"]
@@ -363,13 +357,13 @@ defmodule Muninn.FuzzySearchTest do
       end
     end
 
-    test "multiple fields", %{test_path: test_path} do
+    test "multiple fields", %{tmp_dir: tmp_dir} do
       schema =
         Schema.new()
         |> Schema.add_text_field("title", stored: true, indexed: true)
         |> Schema.add_text_field("author", stored: true, indexed: true)
 
-      {:ok, index} = Index.create(test_path, schema)
+      {:ok, index} = Index.create(tmp_dir, schema)
 
       IndexWriter.add_document(index, %{"title" => "Elixir Guide", "author" => "José Valim"})
       IndexWriter.commit(index)
